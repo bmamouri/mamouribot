@@ -91,7 +91,9 @@ tool environment variables, so none are kept in this repository.
 `npm test` runs every `src/**/*.test.ts` (plus `src/lib/test_gates.py`, the publish-gate
 battery's own tests — `gates.py` is the one deliberately-kept Python file, see
 "Vendored helpers" below). Files named `*.trial.ts` or `*.replay.ts` need the network and
-are left out.
+are left out. `src/read-rate.trial.ts` is one of those and only ever reads: it measures the
+read rate against the server's allowance, and is what the figures in `docs/PACING.md` come
+from.
 
 `core.ts` applies these to every task:
 
@@ -99,6 +101,8 @@ are left out.
 - `assert=user` and `assertuser` on every write, with a fresh login on `assertuserfailed`
 - `maxlag=5` on every write, and the server's `Retry-After` is followed
 - a pause between edits (`docs/PACING.md`); a blocked or read-only reply stops the run
+- reads are limited by rate *and* by how many are in flight, to a measured fraction of the
+  server's allowance — separately from the write pause, which `docs/PACING.md` explains
 - [`کاربر:MamouriBot/ادامه`](https://fa.wikipedia.org/wiki/کاربر:MamouriBot/ادامه) is read
   before each edit, so anyone can stop the bot from the wiki (named for the state it
   holds — «continue, yes/no» — not the stop action; see `src/core.ts`'s `RUN_PAGE`)
@@ -106,8 +110,8 @@ are left out.
 - processed titles are saved, so a resumed run never edits a page twice
 - `Ctrl-C` finishes the current page and then stops
 
-`npm run typecheck` does not pass yet. It reports four strict-mode errors, in `src/core.ts`
-and in the vendored `src/lib/notelist.ts`.
+`npm run typecheck` does not pass yet. It reports three strict-mode errors, all in the
+vendored `src/lib/notelist.ts`; `src/core.ts` is now clean.
 
 ## Vendored helpers
 
