@@ -366,9 +366,11 @@ export function renderDay(iso: string, rows: Row[]): string {
 export function renderHeader(): string {
   return [
     '<div style="text-align:center; font-size:110%; margin-bottom:0.5em;">'
-    + '{{#ifexist:{{{قبلی|}}}|[[{{{قبلی}}}|← روز قبل]] · }}'
+    // RTL: the first item sits on the right, so «روز بعد» comes first in the source and
+    // the row reads «روز قبل ← · date · → روز بعد» left to right, earlier days on the left.
+    + '{{#ifexist:{{{بعدی|}}}|[[{{{بعدی}}}|روز بعد →]] · }}'
     + "'''{{{تاریخ}}}''' ({{{جلالی}}})"
-    + '{{#ifexist:{{{بعدی|}}}| · [[{{{بعدی}}}|روز بعد →]]}}</div>',
+    + '{{#ifexist:{{{قبلی|}}}| · [[{{{قبلی}}}|← روز قبل]]}}</div>',
     '<div style="font-size:90%; margin-bottom:1em;">',
     `* شمار بازدیدها از رابط برنامه‌نویسی آمار بازدید ویکی‌مدیا است و تنها بازدید کاربران (نه ربات‌های شناخته‌شده) را می‌شمارد. روز بر پایهٔ زمان هماهنگ جهانی است، پس ساعت‌های پایانی آن در ایران در روز بعد می‌افتد.`,
     '* «روز قبل» شمار واقعی بازدید روز پیش است، حتی اگر مقاله آن روز در فهرست نبوده باشد. «نسبت به معمول» بازدید این روز تقسیم بر میانهٔ بازدید سی روز پیش از آن است.',
