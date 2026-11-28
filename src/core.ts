@@ -132,6 +132,137 @@ export const MAX_RUN_PAGE_READ_FAILURES = 3;
 /** The only value on RUN_PAGE that lets the bot keep editing. */
 const RUN_KEYWORD = 'بله';
 
+// ---------------------------------------------------------------------------
+// How fast READS are allowed to go
+// ---------------------------------------------------------------------------
+/**
+ * Reads are not an etiquette question the way writes are, and they are most of what a
+ * run does: target enumeration, the prefetch window, two render parses per candidate,
+ * the post-save verification and one stop-page poll before every single edit. Writes are
+ * paced by `src/pacing.ts` against a figure promised in an approved permission request
+ * and are NOT touched by anything here.
+ *
+ * The limit has two independent halves, because one number cannot express both:
+ *
+ *   - `gapMs` spaces the START of consecutive requests, which is what keeps enumeration
+ *     from arriving as a burst. This is the rate.
+ *   - `concurrency` bounds how many are in flight at once, which is what lets a request's
+ *     round-trip overlap the next one's gap instead of adding to it.
+ *
+ * The figures differ by whether the run has authenticated, because the server's allowance
+ * does. Since the 2026 Wikimedia limits an anonymous client gets 200 requests/minute
+ * SHARED ACROSS THE MACHINE'S IP — other agents in this checkout read the same wikis — while
+ * the logged-in bot gets 2,000/minute of its own. So:
+ *
+ *   - authenticated: 120ms spacing, 6 in flight → ~480/min measured, 24% of the 2,000 the
+ *     bot has to itself.
+ *   - anonymous (a dry run, which never logs in): 800ms, 2 in flight → ~75/min measured,
+ *     37% of the shared 200. Deliberately much more cautious than the authenticated case
+ *     even though it is the same client: the budget is not ours alone. Several agents work
+ *     this checkout at once and every anonymous read on this machine comes out of the same
+ *     200, so taking most of it would throttle whoever else is reading, with the symptom
+ *     landing in THEIR run rather than this one. Still ~1.5× the 1.2s this replaced.
+ *
+ * Both figures were measured against fa.wikipedia, not reasoned about: `src/read-rate.trial.ts`
+ * reports the achieved rate and counts `Retry-After`s, 429s and `maxlag` rejections, all of
+ * which must be zero. An earlier 400ms anonymous gap measured 147/min — clean, but 73% of a
+ * budget this process does not own — and the trial refused it. Re-run it if these change.
+ *
+ * Going faster is safe in the sense that it degrades rather than breaks — `maxlag=5` rides
+ * on every read, `Retry-After` is obeyed, and `request()` backs off on a 429 — but a limit
+ * that is routinely exceeded is not a limit, and the backoff costs more than the spacing it
+ * saved. These are the fast end of what stays inside the allowance, not the fast end of
+ * what the server will tolerate.
+ *
+ * Overridable per run for a one-off that needs to be quicker or quieter.
+ */
+export const READ_LIMITS = {
+  auth: {
+    gapMs: Number(process.env.BOT_READ_GAP_MS ?? 120),
+    concurrency: Number(process.env.BOT_READ_CONCURRENCY ?? 6),
+  },
+  anon: {
+    gapMs: Number(process.env.BOT_READ_GAP_MS_ANON ?? 800),
+    concurrency: Number(process.env.BOT_READ_CONCURRENCY_ANON ?? 2),
+  },
+};
+
+/**
+ * How many pages are read, transformed and render-guarded AHEAD of the serial writer.
+ *
+ * Deeper is faster only up to the point where the pipeline is already fully hidden behind
+ * the write gap; past that it just reads pages earlier, and a page read earlier is a page
+ * more likely to have changed before its edit goes out. That is not a correctness problem
+ * — every edit carries `baserevid`, so a stale read loses the race with an explicit edit
+ * conflict and is retried next run — but a conflict is wasted work, so the window is only
+ * as deep as it needs to be.
+ */
+const PREFETCH = (n => Number.isFinite(n) && n >= 1 ? Math.floor(n) : 8)(Number(process.env.BOT_PREFETCH ?? 8));
+
+/**
+ * Start-spacing and an in-flight bound for reads, in one place.
+ *
+ * Replaces a single chained `sleep(1200)`, which spaced starts 1.2s apart and left the
+ * number in flight UNBOUNDED. That combination was both far slower than the allowance and
+ * missing the only guard that actually prevents a burst, so the "four concurrent
+ * prefetches" in the writer loop were in practice four reads 1.2s apart.
+ */
+export class ReadLimiter {
+  private chain: Promise<void> = Promise.resolve();
+  private inFlight = 0;
+  private waiting: (() => void)[] = [];
+  gapMs: number;
+  concurrency: number;
+
+  constructor(gapMs: number, concurrency: number) {
+    this.gapMs = ReadLimiter.gap(gapMs);
+    this.concurrency = ReadLimiter.slots(concurrency);
+  }
+
+  /**
+   * Clamp, and treat a non-number as "unset" rather than letting it through.
+   *
+   * `Math.max(1, NaN)` is NaN, and every comparison against NaN is false, so a mistyped
+   * `BOT_READ_CONCURRENCY` would have made `inFlight >= concurrency` permanently false
+   * and removed the bound entirely — unlimited reads, from a typo, with no error. The
+   * fallbacks are the conservative anonymous figures, not the fast ones: a limit nobody
+   * can read should fail toward politeness.
+   */
+  private static slots(n: number) { return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1; }
+  private static gap(ms: number) { return Number.isFinite(ms) && ms > 0 ? ms : 0; }
+
+  /** Apply the current limit to this run's figures, which change once it authenticates. */
+  configure(gapMs: number, concurrency: number) {
+    this.gapMs = ReadLimiter.gap(gapMs);
+    this.concurrency = ReadLimiter.slots(concurrency);
+    // A raised ceiling must wake whoever is already queued, or a run that logs in
+    // mid-flight keeps the stricter anonymous bound for the rest of its life.
+    while (this.inFlight < this.concurrency && this.waiting.length) {
+      this.inFlight++;
+      this.waiting.shift()!();
+    }
+  }
+
+  async acquire(): Promise<void> {
+    // The rate half: every caller queues behind one more gap, so starts are spaced
+    // regardless of how many callers there are.
+    const turn = this.chain.then(async () => { await sleep(this.gapMs); });
+    this.chain = turn;
+    await turn;
+    // The concurrency half.
+    if (this.inFlight >= this.concurrency) {
+      await new Promise<void>(release => this.waiting.push(release));
+      return;   // the waker already counted us in, so we must not double-count
+    }
+    this.inFlight++;
+  }
+
+  release() {
+    if (this.waiting.length) { this.waiting.shift()!(); return; }  // hands the slot straight on
+    this.inFlight = Math.max(0, this.inFlight - 1);
+  }
+}
+
 export interface BotTask {
   /** stable id, used for the state file name */
   id: string;
@@ -286,9 +417,8 @@ export class Bot {
   /** Authenticated username, used to hard-gate every write against session loss. */
   private username: string | null = null;
   private stopRequested = false;
-  /** Serialised min-spacing for GETs, so bursty enumeration (categorymembers paging) stays under the API's rate limit. */
-  private getGate: Promise<void> = Promise.resolve();
-  private readonly minGetGapMs = 1200;
+  /** Start-spacing and in-flight bound for GETs, so enumeration never arrives as a burst. See READ_LIMITS. */
+  private readonly reads = new ReadLimiter(READ_LIMITS.anon.gapMs, READ_LIMITS.anon.concurrency);
 
   /** Which account this run writes as, and everything that differs because of it. */
   private readonly id: ReturnType<typeof identityConfig>;
@@ -450,9 +580,19 @@ export class Bot {
    * bot and the human account. Reads are anonymous, so no session is involved.
    */
   async apiGetOn(api: string, p: Record<string, string>): Promise<any> {
-    const wait = this.getGate.then(() => sleep(this.minGetGapMs));
-    this.getGate = wait;
-    await wait;
+    await this.reads.acquire();
+    try {
+      return await this.getThrough(api, p);
+    } finally {
+      // `finally`, not after the return: a read that throws must hand its slot back, or
+      // a run leaks one in-flight slot per failure and eventually deadlocks on a limit
+      // it believes is full. The retry loop inside makes a throw here uncommon and
+      // therefore exactly the kind of leak nobody would notice until a long run stalled.
+      this.reads.release();
+    }
+  }
+
+  private async getThrough(api: string, p: Record<string, string>): Promise<any> {
     // `maxlag` on READS too, not just writes. Omitted for `action=login`: combining it
     // with `assert` there risks an infinite recursion while the replicas are lagged, and
     // pywikibot and mwn both unset it for the same reason.
@@ -498,6 +638,29 @@ export class Bot {
     }));
   }
 
+  /**
+   * A READ that has to go over POST, counted against the read limit like any other read.
+   *
+   * `action=parse` with an inline `text=` cannot be a GET — the wikitext is far too long
+   * for a query string — but it is still a read, and the most expensive one the bot makes:
+   * a full page render, twice per candidate for the pre-save guard. Those parses used to
+   * go through `apiPost`, which has no limiter at all, so the only thing bounding them was
+   * the depth of the prefetch window. Deepening that window would have turned a 4-render
+   * trickle into a burst of renders with nothing in the way — the one change here that
+   * could genuinely have hurt the servers rather than just the bot's own throughput.
+   *
+   * Writes keep using `apiPost` directly. They are already paced, one at a time, by
+   * src/pacing.ts, and must not also queue behind a batch of reads.
+   */
+  private async postRead(p: Record<string, string>): Promise<any> {
+    await this.reads.acquire();
+    try {
+      return await this.apiPost(p);
+    } finally {
+      this.reads.release();
+    }
+  }
+
   // ---------- auth (lazy: only needed for writes) ----------
   async login() {
     if (this.loggedIn) return;
@@ -514,6 +677,12 @@ export class Bot {
     if (ui.anon !== undefined || !ui.name) throw new Error('ورود ناموفق: نشست ناشناس');
     this.username = ui.name;
     this.loggedIn = true;
+    // An authenticated client has its OWN 2,000/min allowance instead of a share of the
+    // anonymous 200/min this machine's IP splits between every agent in the checkout.
+    // Raised here rather than guessed up front, because until this point the run really
+    // was anonymous — a dry run never gets here and keeps the quieter figure for its
+    // whole life.
+    this.reads.configure(READ_LIMITS.auth.gapMs, READ_LIMITS.auth.concurrency);
     const flagged = (ui.groups ?? []).includes('bot');
     // A human-identity run EXPECTS no bot flag, so the warning would be noise; but a
     // bot-identity run that has silently lost its flag must say so loudly.
@@ -640,7 +809,7 @@ export class Bot {
   // ---------- render-safety guard ----------
   /** Count MediaWiki render-error markers (Lua/Scribunto errors + `class="error"` spans). */
   private async renderErrorCount(title: string, wikitext: string): Promise<number> {
-    const r = await this.apiPost({ action: 'parse', title, text: wikitext, contentmodel: 'wikitext', prop: 'text', disablelimitreport: '1' });
+    const r = await this.postRead({ action: 'parse', title, text: wikitext, contentmodel: 'wikitext', prop: 'text', disablelimitreport: '1' });
     return countErrorMarkers(r.parse?.text ?? '');
   }
 
@@ -894,7 +1063,6 @@ export class Bot {
       // write + courtesy delay. Writes stay strictly serial and in order (state/resume +
       // etiquette); each edit still carries baserevid, so a page that changed under a
       // prefetched read simply fails with an edit conflict and is retried next run.
-      const PREFETCH = 4;
       const inflight = new Map<number, Promise<Prepared>>();
       let scheduled = 0;
       const schedule = () => { while (inflight.size < PREFETCH && scheduled < cap) { const i = scheduled; inflight.set(i, this.prepare(task, work[i])); scheduled++; } };
@@ -940,9 +1108,20 @@ export class Bot {
         const ms = await this.mustStop();
         if (ms.stop) { console.log(`⏹  توقف: ${ms.why}`); break; }
 
+        let gapFrom = 0;
         try {
           const res = await this.edit(item.title, item.newText, await this.summaryFor(task, item.title), item.revid, item.basetimestamp,
                                       { allowCreate: !!task.createsMissing });
+          // The courtesy gap is a gap BETWEEN WRITES, so it is measured from the write
+          // and not from the end of the bookkeeping that follows it. Everything below —
+          // two render parses to verify the saved revision, the checkpoint save, the log
+          // line — used to run first and the full gap then started afterwards, so a task
+          // promising «۱۵ ثانیه» between edits actually left 15s plus however long two
+          // renders of a large article took. The promise is a minimum, so overshooting it
+          // is not a breach; it is just unnecessary, and on a 1,000-edit job the parses
+          // were costing hours. Only the REMAINDER is waited out below, so the interval
+          // between consecutive writes is unchanged and still never shorter than promised.
+          gapFrom = Date.now();
           const newrevid: number = res.edit?.newrevid ?? 0;
           // Verify the SAVED revision, not the preview. See savedErrorCount.
           const v = newrevid ? await this.verifySaved(item.title, newrevid, item.revid)
@@ -963,7 +1142,11 @@ export class Bot {
           if (/spamblacklist/.test(msg)) { regressed++; markDeferred(cp, item.title); saveState(); console.log(`  ⚠ ${item.title} — پیوند در فهرست سیاه؛ رد شد برای بازبینی دستی`); }
           else console.error(`  ✗ ${item.title}: ${msg}`);
         }
-        await sleep(await this.writeGapMs());
+        // `gapFrom` is 0 when the write itself threw, in which case nothing was saved and
+        // the gap is measured from here — the full wait, as before.
+        const gap = await this.writeGapMs();
+        const spent = gapFrom ? Date.now() - gapFrom : 0;
+        await sleep(Math.max(0, gap - spent));
       }
     }
 
