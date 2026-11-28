@@ -151,7 +151,7 @@
 - name: tv-dry
   command: ./task-13-move-report/run.sh --report topviews
   image: node20
-  mem: 1Gi
+  mem: 512Mi
   emails: onfailure
   filelog-stdout: logs/tv-dry.out
   filelog-stderr: logs/tv-dry.err
@@ -159,13 +159,16 @@
 - name: tv-daily
   command: ./task-13-move-report/run.sh --report topviews --live
   image: node20
-  mem: 1Gi
+  mem: 512Mi
   schedule: "30 9 * * *"
   emails: onfailure
   filelog-stdout: logs/tv-daily.out
   filelog-stderr: logs/tv-daily.err
 
+# 512Mi: the report holds 100 rows; 1Gi did not fit beside the long-running jobs
+# (tool quota 8Gi, 7.5Gi in use on ۲۸ نوامبر ۲۰۲۶ → «out of quota for memory»).
+
 # One-off backfill, oldest first. Not scheduled: start it by hand once, after tv-daily's
 # first live day has been checked on the wiki.
-#   toolforge jobs run tv-backfill --command "./task-13-move-report/run.sh --report topviews --live --from 2026-10-24 --to 2026-11-27" \
-#     --image node20 --mem 1Gi -o logs/tv-backfill.out -e logs/tv-backfill.err
+#   toolforge jobs run tv-backfill --command "./task-13-move-report/run.sh --report topviews --live --from 2026-10-24 --to 2026-11-26" \
+#     --image node20 --mem 512Mi -o logs/tv-backfill.out -e logs/tv-backfill.err
