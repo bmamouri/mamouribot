@@ -366,17 +366,17 @@ export function renderDay(iso: string, rows: Row[]): string {
 export function renderHeader(): string {
   return [
     '<div style="text-align:center; font-size:110%; margin-bottom:0.5em;">'
-    // RTL, read from the right: «روز قبل» first, then the date, then «روز بعد». On screen,
-    // left to right: «→ روز بعد   date   روز قبل ←», each arrow on the OUTER side of its
-    // link (operator, ۲۹ نوامبر ۲۰۲۶). In an RTL line the logical order is the reading
-    // order, so «← روز قبل» puts the arrow on the right and «روز بعد →» on the left.
-    // Measured on the rendered glyph positions, not reasoned: swapping the two link
-    // orders and arrow sides by intuition got this wrong twice.
-    // The separator is a bar, not «·»: next to Persian digits a middle dot reads as «۰»,
-    // and «(۳ آبان ۱۴۰۵)·» rendered as «۱۴۰۵)۰».
-    + '{{#ifexist:{{{قبلی|}}}|[[{{{قبلی}}}|← روز قبل]]&nbsp;&nbsp;&#124;&nbsp;&nbsp;}}'
+    // Rendered, reading right to left: «روز قبل» with → at its right edge, the date, then
+    // «روز بعد» with ← at its left edge. Each arrow points the way the link moves on an RTL
+    // timeline: back is to the right, forward to the left. The operator picked this from
+    // rendered mock-ups (option A, ۲۹ نوامبر ۲۰۲۶) after two versions reasoned from the
+    // source order were both wrong. In an RTL line the first character is drawn rightmost,
+    // so «→ روز قبل» puts the arrow on the right and «روز بعد ←» puts it on the left.
+    // Check any change by measuring rendered glyph positions, not by reading the source.
+    // The separator is a bar, not «·»: next to Persian digits a middle dot reads as «۰».
+    + '{{#ifexist:{{{قبلی|}}}|[[{{{قبلی}}}|→ روز قبل]]&nbsp;&nbsp;&#124;&nbsp;&nbsp;}}'
     + "'''{{{تاریخ}}}''' ({{{جلالی}}})"
-    + '{{#ifexist:{{{بعدی|}}}|&nbsp;&nbsp;&#124;&nbsp;&nbsp;[[{{{بعدی}}}|روز بعد →]]}}</div>',
+    + '{{#ifexist:{{{بعدی|}}}|&nbsp;&nbsp;&#124;&nbsp;&nbsp;[[{{{بعدی}}}|روز بعد ←]]}}</div>',
     '<div style="font-size:90%; margin-bottom:1em;">',
     `* شمار بازدیدها از رابط برنامه‌نویسی آمار بازدید ویکی‌مدیا است و تنها بازدید کاربران (نه ربات‌های شناخته‌شده) را می‌شمارد. روز بر پایهٔ زمان هماهنگ جهانی است، پس ساعت‌های پایانی آن در ایران در روز بعد می‌افتد.`,
     '* «روز قبل» شمار واقعی بازدید روز پیش است، حتی اگر مقاله آن روز در فهرست نبوده باشد. «نسبت به معمول» بازدید این روز تقسیم بر میانهٔ بازدید سی روز پیش از آن است.',
