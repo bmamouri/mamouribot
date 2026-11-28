@@ -17,7 +17,7 @@
 import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { MAX_RUN_PAGE_READ_FAILURES, RUN_PAGE } from './core.js';
+import { MAX_RUN_PAGE_READ_FAILURES, READ_LIMITS, RUN_PAGE } from './core.js';
 
 const core = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'core.ts'), 'utf8');
 
@@ -95,6 +95,50 @@ console.log('\n== a maxlag rejection is obeyed centrally, and is fatal if it per
      'the fatal stop can be swallowed again');
 }
 
+
+console.log('\n== the promised gap BETWEEN WRITES survives the pipelining ==');
+{
+  // «دست‌کم ۱۰ ثانیه» / «--delay 15» is a statement about the interval between two
+  // edits. The post-save verification (two renders) now runs INSIDE that interval
+  // instead of before it, which is the whole speed-up — and is only legitimate while
+  // the interval itself is unchanged. The failure mode if this is got wrong is the one
+  // kind this repo cannot detect after the fact: edits that went out too fast, already
+  // saved, visible to everyone but us.
+  ok('the gap is measured from the WRITE, not from the end of the bookkeeping',
+     /gapFrom = Date\.now\(\);/.test(core));
+  ok('and only the remainder is slept',
+     /const gap = await this\.writeGapMs\(\);[\s\S]{0,200}Math\.max\(0, gap - spent\)/.test(core));
+  ok('a write that threw still waits the full gap',
+     /gapFrom \? Date\.now\(\) - gapFrom : 0/.test(core));
+  // Nothing may subtract from the gap except time that genuinely elapsed after the save.
+  ok('the elapsed time is never negative, so it cannot extend the gap either',
+     /Math\.max\(0, gap - spent\)/.test(core));
+}
+
+console.log('\n== reads are bounded in BOTH rate and concurrency ==');
+{
+  // A chained sleep spaces starts but leaves the number in flight unbounded; a semaphore
+  // bounds flight but lets them all start at once. Only both together are a limit, and
+  // the prefetch window was deepened on the strength of this.
+  ok('reads go through the limiter', /await this\.reads\.acquire\(\)/.test(core));
+  ok('and always hand the slot back, even when the read throws',
+     (core.match(/finally \{[\s\S]{0,400}this\.reads\.release\(\)/g) ?? []).length >= 2,
+     'expected the GET path and the POST-read path to both use finally');
+  ok('an inline-wikitext parse counts as a read, not as a free POST',
+     /postRead\(\{ action: 'parse', title, text: wikitext/.test(core));
+  ok('writes are NOT queued behind reads', !/reads\.acquire[\s\S]{0,120}action: 'edit'/.test(core));
+  ok('the anonymous allowance is treated as shared, so it is the stricter of the two',
+     READ_LIMITS.anon.gapMs > READ_LIMITS.auth.gapMs
+     && READ_LIMITS.anon.concurrency <= READ_LIMITS.auth.concurrency,
+     JSON.stringify(READ_LIMITS));
+  // The measured figures in src/read-rate.trial.ts. A future edit that raises these past
+  // the allowance should have to change this line and notice why it is here.
+  const perMin = (lim: { gapMs: number }) => 60_000 / lim.gapMs;
+  ok('the authenticated rate stays well inside the bot’s 2,000/min',
+     perMin(READ_LIMITS.auth) <= 1000, `${perMin(READ_LIMITS.auth).toFixed(0)}/min`);
+  ok('the anonymous rate leaves most of the shared 200/min for other processes',
+     perMin(READ_LIMITS.anon) <= 100, `${perMin(READ_LIMITS.anon).toFixed(0)}/min`);
+}
 
 console.log('\n== the bot flag is separable from the account ==');
 {
