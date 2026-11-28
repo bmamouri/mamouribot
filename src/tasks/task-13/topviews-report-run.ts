@@ -405,10 +405,17 @@ async function publishIndex(bot: Bot, live: boolean) {
     .sort((a: string, b: string) => (parseFaGreg(a.slice(HANDMADE_PREFIX.length)) ?? '').localeCompare(parseFaGreg(b.slice(HANDMADE_PREFIX.length)) ?? ''));
   const idx = await readPage(bot, ROOT);
   const text = renderIndex(idx?.text ?? null, renderIndexTail(days, handmade));
-  if (idx && idx.text === text) return;
-  gate(ROOT, text);
   if (!live) { console.log(`\n[فهرست]\n${text.slice(0, 1500)}`); return; }
-  await bot.edit(ROOT, text, 'به‌روزرسانی فهرست روزها', idx?.revid ?? 0, idx?.ts ?? '', { allowCreate: true });
+  if (!idx || idx.text !== text) {
+    gate(ROOT, text);
+    await bot.edit(ROOT, text, 'به‌روزرسانی فهرست روزها', idx?.revid ?? 0, idx?.ts ?? '', { allowCreate: true });
+  }
+  // «آخرین به‌روزرسانی» on ویکی‌پدیا:گزارش دیتابیس transcludes <report>/امضا, as for the
+  // other reports. Written on every live run, so the column shows the run, not the last
+  // time the index text changed.
+  const sig = `${ROOT}/امضا`;
+  const s = await readPage(bot, sig);
+  await bot.edit(sig, '‏~~~~~', 'به‌روزرسانی زمان آخرین اجرا', s?.revid ?? 0, s?.ts ?? '', { allowCreate: true });
 }
 
 export async function runTopviewsReport(argv: string[]) {
