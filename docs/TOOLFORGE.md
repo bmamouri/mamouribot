@@ -79,7 +79,47 @@ It writes `dist/*.mjs` and copies the ones jobs use into `toolforge/`:
 `dist/`. All of these are build output and git-ignored.
 
 You can't `scp` or `mkdir` into the tool home as `mamouri` (NFS ignores the supplementary
-group), so upload through `become` on stdin:
+group), so upload through `become` on stdin.
+
+**Write to a staging name and `mv` it into place.** `cat > ~/mamouribot.mjs` truncates the
+live file for the second or two the transfer takes, and the `*/10` and `*/15` jobs — plus
+anything mid-run — can start inside that window and load a half-written bundle. `mv` within
+one directory is atomic, so a job sees either the old file or the new one, never a partial.
+Keep the outgoing bundle as `.prev` so a rollback is a single `mv`:
+
+```sh
+# 1. stage. The staging name must STILL END IN .mjs: node rejects an unknown extension
+#    (ERR_UNKNOWN_FILE_EXTENSION), so a `.new` suffix makes a test run fail for a reason
+#    that has nothing to do with the bundle.
+cat toolforge/mamouribot.mjs | ssh mamouri@login.toolforge.org \
+  "become mamouribot bash -c 'cat > ~/mamouribot-staged.mjs'"
+
+# 2. prove the bytes arrived: compare against `shasum -a 256 toolforge/mamouribot.mjs`
+ssh mamouri@login.toolforge.org "become mamouribot bash -c 'shasum -a 256 ~/mamouribot-staged.mjs'"
+
+# 3. run the staged file before it is live, as a one-off job (node exists only in the job
+#    image, not on the bastion, so `node --check` over ssh cannot be the gate)
+ssh mamouri@login.toolforge.org "become mamouribot toolforge jobs run deploy-check --image node20 --mem 1Gi \
+  --wait -o logs/deploy-check.out -e logs/deploy-check.err \
+  --command \"bash -c 'cd /data/project/mamouribot && BOT_STATE_DIR=\\\$HOME/state \
+  node mamouribot-staged.mjs <task-id> --check'\""
+
+# 4. swap, keeping the old one
+ssh mamouri@login.toolforge.org "become mamouribot bash -c \
+  'cp -p ~/mamouribot.mjs ~/mamouribot.mjs.prev && mv ~/mamouribot-staged.mjs ~/mamouribot.mjs'"
+
+# rollback: mv ~/mamouribot.mjs.prev ~/mamouribot.mjs
+```
+
+Two things that cost a failed job each when this was first done: **no `time` in a job
+command** (the image has no `time` binary — exit 127), and a job's `.err` file is *appended
+to and never cleared*, so a stale traceback at its tail can look like your deploy failing.
+Check the file's mtime against `date -u` before believing it.
+
+Delete the one-off check jobs when finished (`toolforge jobs delete deploy-check`): a job
+left behind counts against the 50-definition quota.
+
+The plain overwrite, for files no running job reads:
 
 ```sh
 cat toolforge/mamouribot.mjs | ssh mamouri@login.toolforge.org \
