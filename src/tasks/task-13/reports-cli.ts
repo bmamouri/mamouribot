@@ -13,6 +13,7 @@
  *   npx tsx src/tasks/task-13/reports-cli.ts --report usermoves [--live]  (both, one replica pass)
  *   npx tsx src/tasks/task-13/reports-cli.ts --report wantedtemplates [--live]
  *   npx tsx src/tasks/task-13/reports-cli.ts --report iranica  [--live] [--pages N] [--no-fetch]
+ *   npx tsx src/tasks/task-13/reports-cli.ts --report topviews [--live] [--date D | --from D --to D] [--no-llm]
  *   npx tsx src/tasks/task-13/reports-cli.ts --report all      [--live]
  *
  * One task, one entry, one bundle. The reports have nothing in common in their data —
@@ -38,6 +39,7 @@ import { collectMoves, runAcMovesReport } from './ac-moves-report-run.js';
 import { runEcMovesReport } from './ec-moves-report-run.js';
 import { runIranicaReport } from './iranica-report-run.js';
 import { runWantedTemplatesReport } from './wanted-templates-report-run.js';
+import { runTopviewsReport } from './topviews-report-run.js';
 import { Bot } from '../../core.js';
 import { selfTest as portalSelfTest } from './portal-reports.selftest.js';
 import { selfTest as featuredSelfTest } from './featured-report.selftest.js';
@@ -47,6 +49,7 @@ import { selfTest as acMovesSelfTest } from './ac-moves-report.selftest.js';
 import { selfTest as ecMovesSelfTest } from './ec-moves-report.selftest.js';
 import { selfTest as iranicaSelfTest } from './iranica-report.selftest.js';
 import { selfTest as wantedSelfTest } from './wanted-templates-report.selftest.js';
+import { selfTest as topviewsSelfTest } from './topviews-report.selftest.js';
 
 const argv = process.argv.slice(2);
 const arg = (name: string) => {
@@ -58,15 +61,15 @@ async function main() {
   if (argv.includes('--selftest')) {
     // Both halves, so the bundler's gate covers every report in the bundle. A single
     // line is printed because build-bundle.ts matches on it.
-    for (const t of [moveSelfTest(), portalSelfTest(), featuredSelfTest(), prefsSelfTest(), neighborSelfTest(), acMovesSelfTest(), ecMovesSelfTest(), iranicaSelfTest(), wantedSelfTest()]) {
+    for (const t of [moveSelfTest(), portalSelfTest(), featuredSelfTest(), prefsSelfTest(), neighborSelfTest(), acMovesSelfTest(), ecMovesSelfTest(), iranicaSelfTest(), wantedSelfTest(), topviewsSelfTest()]) {
       if (!t.startsWith('SELFTEST OK')) { console.error(t); process.exit(1); }
     }
-    console.log('SELFTEST OK: هر نه گزارش‌ساز');
+    console.log('SELFTEST OK: هر ده گزارش‌ساز');
     return;
   }
   const report = arg('--report') ?? 'move';
-  if (!['move', 'portals', 'featured', 'prefs', 'neighbors', 'acmoves', 'ecmoves', 'usermoves', 'iranica', 'wantedtemplates', 'all'].includes(report)) {
-    console.error(`گزارش ناشناخته: ${report} (move | portals | featured | prefs | neighbors | acmoves | ecmoves | usermoves | iranica | wantedtemplates | all)`);
+  if (!['move', 'portals', 'featured', 'prefs', 'neighbors', 'acmoves', 'ecmoves', 'usermoves', 'iranica', 'wantedtemplates', 'topviews', 'all'].includes(report)) {
+    console.error(`گزارش ناشناخته: ${report} (move | portals | featured | prefs | neighbors | acmoves | ecmoves | usermoves | iranica | wantedtemplates | topviews | all)`);
     process.exit(1);
   }
   if (report === 'move' || report === 'all') {
@@ -85,6 +88,8 @@ async function main() {
   // Not in «all»: weekly, and its entry fetches respect Iranica's 20-second crawl delay.
   if (report === 'iranica') await runIranicaReport(argv);
   if (report === 'wantedtemplates' || report === 'all') await runWantedTemplatesReport(argv);
+  // Not in «all»: it searches the news and calls a model, and has its own schedule.
+  if (report === 'topviews') await runTopviewsReport(argv);
   if (report === 'acmoves') await runAcMovesReport(argv);
   if (report === 'ecmoves') await runEcMovesReport(argv);
   if (report === 'usermoves' || report === 'all') {

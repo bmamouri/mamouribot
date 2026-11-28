@@ -141,3 +141,31 @@
   emails: onfailure
   filelog-stdout: logs/wt-daily.out
   filelog-stderr: logs/wt-daily.err
+
+# «واکاوی بازدید روزانه» (--report topviews): the top 100 of yesterday with the reason for
+# each spike, researched with Brave news search and written by LiftWing's llm-qwen38-27b,
+# every sentence gated against the source it cites. Docs: docs/task-13-topviews.md.
+# Needs the BRAVE_API_KEY tool envvar; BRAVE_MONTHLY_QUERY_CAP (default 4000) bounds cost.
+# 09:30 UTC: AQS publishes yesterday's top list in the early morning UTC, usually by 06:00.
+# Each run also refreshes the two days before (rows still «نامشخص» only). ~25 min.
+- name: tv-dry
+  command: ./task-13-move-report/run.sh --report topviews
+  image: node20
+  mem: 1Gi
+  emails: onfailure
+  filelog-stdout: logs/tv-dry.out
+  filelog-stderr: logs/tv-dry.err
+
+- name: tv-daily
+  command: ./task-13-move-report/run.sh --report topviews --live
+  image: node20
+  mem: 1Gi
+  schedule: "30 9 * * *"
+  emails: onfailure
+  filelog-stdout: logs/tv-daily.out
+  filelog-stderr: logs/tv-daily.err
+
+# One-off backfill, oldest first. Not scheduled: start it by hand once, after tv-daily's
+# first live day has been checked on the wiki.
+#   toolforge jobs run tv-backfill --command "./task-13-move-report/run.sh --report topviews --live --from 2026-10-24 --to 2026-11-27" \
+#     --image node20 --mem 1Gi -o logs/tv-backfill.out -e logs/tv-backfill.err

@@ -126,6 +126,7 @@ A new name there is the only sign that something started reading a secret.
 | `nb-daily` | ۱۳ | `10 5 * * *` | `./task-13-move-report/run.sh --report neighbors --live` |
 | `moves-daily` | ۱۳ | `30 5 * * *` | `./task-13-move-report/run.sh --report usermoves --live` |
 | `ir-weekly` | ۱۳ | `20 6 * * 3` | `./task-13-move-report/run.sh --report iranica --live` |
+| `tv-daily` | ۱۳ | `30 9 * * *` | `./task-13-move-report/run.sh --report topviews --live` (needs `BRAVE_API_KEY`) |
 | `ud-daily` | ۱ | `20 6 * * *` | `./task-01-use-dmy-dates/run.sh --live --limit 200 --delay 15` |
 | `cp-daily` | ۴ | `35 6 * * *` | `./task-04-company-params/run.sh --live --limit 50 --delay 15` |
 | `tf-daily` | ۱۶ | `50 6 * * *` | `./task-16-text-fragment/run.sh --live --limit 1000 --delay 15` |
