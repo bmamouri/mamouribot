@@ -204,6 +204,12 @@ ssh mamouri@login.toolforge.org 'become mamouribot toolforge jobs list'
 ssh mamouri@login.toolforge.org 'become mamouribot toolforge jobs quota'
 ```
 
+
+The tool's memory quota is 8Gi. On ۲۸ نوامبر ۲۰۲۶ the long daily jobs (`cu-daily`, `lf-daily`,
+`lf-ib-daily`, `tf-daily`) plus `wikt-trial` held 7.5Gi, and a new 1Gi job failed in 2 s with
+«Unable to start, out of quota for memory», writing no log at all. Size a new job to what it needs
+(`tv-daily` is 512Mi), or schedule it outside the 05:00–10:00 UTC window.
+
 ## 6. Logs
 
 ```sh
