@@ -101,6 +101,70 @@ console.log('\n== raising the limit mid-run wakes what is already queued ==');
   await Promise.all(jobs);
 }
 
+console.log('\n== concurrent runs of the same bot share the read rate ==');
+{
+  // The gap this had on first write: the figures are PER PROCESS, and Toolforge runs
+  // several long jobs at once (measured: three scheduled jobs mid-run plus a continuous
+  // one). Four processes each claiming a quarter of the allowance is the whole allowance,
+  // from a bot that believes it is being modest. Pacer already does this for writes.
+  const lim = new ReadLimiter(100, 8);
+  ok('one run uses its full share', lim.gapMs === 100 && lim.concurrency === 8,
+     `${lim.gapMs}ms / ${lim.concurrency}`);
+
+  lim.shareWith(4);
+  ok('four runs each space themselves four times as far apart', lim.gapMs === 400, String(lim.gapMs));
+  ok('and each take a quarter of the in-flight bound', lim.concurrency === 2, String(lim.concurrency));
+  // The product is what the server sees: 4 runs × (8/4 in flight) = the original 8.
+  ok('so the total demand is unchanged', lim.concurrency * 4 === 8, String(lim.concurrency * 4));
+
+  lim.shareWith(1);
+  ok('and it goes back up when the others finish', lim.gapMs === 100 && lim.concurrency === 8,
+     `${lim.gapMs}ms / ${lim.concurrency}`);
+}
+{
+  // Dividing must never reach zero: a bound of 0 admits nothing and the run hangs forever
+  // on a limiter it can never satisfy. Slow is the goal; stopped is a bug.
+  const lim = new ReadLimiter(100, 2);
+  lim.shareWith(50);
+  ok('a heavily shared bound floors at 1, it does not deadlock', lim.concurrency === 1, String(lim.concurrency));
+  const { done } = await drive(lim, 3, 1);
+  ok('and reads still complete', done === 3, String(done));
+}
+{
+  // The count comes from heartbeat files that other processes write, so a garbage value is
+  // reachable and must not remove the sharing.
+  const lim = new ReadLimiter(100, 8);
+  lim.shareWith(0);
+  ok('zero runs is treated as one, not as a divide-by-zero', lim.gapMs === 100, String(lim.gapMs));
+  lim.shareWith(Number('x'));
+  ok('NaN runs is treated as one', lim.gapMs === 100 && lim.concurrency === 8,
+     `${lim.gapMs}ms / ${lim.concurrency}`);
+}
+{
+  // Authenticating raises the base; the share must survive it rather than being overwritten.
+  const lim = new ReadLimiter(800, 2);
+  lim.shareWith(2);
+  lim.configure(120, 6);
+  ok('a mid-run raise keeps the division by live runs',
+     lim.gapMs === 240 && lim.concurrency === 3, `${lim.gapMs}ms / ${lim.concurrency}`);
+}
+{
+  // And the count is actually consulted, from the limiter itself.
+  const lim = new ReadLimiter(10, 4);
+  let asked = 0;
+  lim.countRuns = () => { asked++; return 2; };
+  await drive(lim, 3, 1);
+  ok('acquire() polls the live-run count', asked >= 1, `asked ${asked}`);
+  ok('and applies it', lim.gapMs === 20 && lim.concurrency === 2, `${lim.gapMs}ms / ${lim.concurrency}`);
+}
+{
+  // A throwing counter must not take the run down: the heartbeat directory lives on NFS.
+  const lim = new ReadLimiter(10, 4);
+  lim.countRuns = () => { throw new Error('NFS hiccup'); };
+  const { done } = await drive(lim, 3, 1);
+  ok('a failing count is survived, as it is for writes', done === 3, String(done));
+}
+
 console.log('\n== a throwing read hands its slot back ==');
 {
   // The leak that would be invisible: `release()` after the call instead of in a

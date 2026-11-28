@@ -174,6 +174,14 @@ const RUN_KEYWORD = 'بله';
  * saved. These are the fast end of what stays inside the allowance, not the fast end of
  * what the server will tolerate.
  *
+ * BOTH FIGURES ARE PER RUN, AND RUNS OVERLAP, so the limiter divides the rate between them
+ * the same way `Pacer` divides the write rate (pywikibot's `process_multiplicity`). On
+ * Toolforge ۲۸ نوامبر ۲۰۲۶ three scheduled jobs were mid-run at once — `cu-daily`,
+ * `lf-ib-daily` and `tf-daily`, all long ones — with `wikt-trial` continuous beside them.
+ * Four processes each claiming 485/min is 1,940/min, i.e. ~97% of the allowance consumed by
+ * a bot that believes it is using a quarter of it. The schedules are staggered precisely to
+ * avoid this and it happened anyway, because a job that takes ten hours outlives its slot.
+ *
  * Overridable per run for a one-off that needs to be quicker or quieter.
  */
 export const READ_LIMITS = {
@@ -211,12 +219,22 @@ export class ReadLimiter {
   private chain: Promise<void> = Promise.resolve();
   private inFlight = 0;
   private waiting: (() => void)[] = [];
+  /** This run's own share, before it is divided between concurrent runs. */
+  private baseGapMs: number;
+  private baseConcurrency: number;
+  private runs = 1;
+  private lastCount = 0;
+  /** How many live runs there are, if anyone told us how to find out. See acquire(). */
+  countRuns?: () => number;
+  /** The effective figures actually enforced: the base, divided by the live-run count. */
   gapMs: number;
   concurrency: number;
 
   constructor(gapMs: number, concurrency: number) {
-    this.gapMs = ReadLimiter.gap(gapMs);
-    this.concurrency = ReadLimiter.slots(concurrency);
+    this.baseGapMs = ReadLimiter.gap(gapMs);
+    this.baseConcurrency = ReadLimiter.slots(concurrency);
+    this.gapMs = this.baseGapMs;
+    this.concurrency = this.baseConcurrency;
   }
 
   /**
@@ -231,10 +249,33 @@ export class ReadLimiter {
   private static slots(n: number) { return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1; }
   private static gap(ms: number) { return Number.isFinite(ms) && ms > 0 ? ms : 0; }
 
+  /**
+   * Share the rate with this bot's other live runs.
+   *
+   * Spacing is multiplied and the in-flight bound is divided, so N runs together make the
+   * same demand one run does. `Pacer` does exactly this for writes; reads need it more,
+   * because there are far more of them per edit.
+   *
+   * The in-flight bound floors at 1 rather than scaling to zero — a run that may make no
+   * concurrent reads at all would deadlock, and being slow is the goal, not being stopped.
+   */
+  shareWith(runs: number) {
+    const n = Number.isFinite(runs) && runs >= 1 ? Math.floor(runs) : 1;
+    if (n === this.runs) return;
+    this.runs = n;
+    this.apply();
+  }
+
   /** Apply the current limit to this run's figures, which change once it authenticates. */
   configure(gapMs: number, concurrency: number) {
-    this.gapMs = ReadLimiter.gap(gapMs);
-    this.concurrency = ReadLimiter.slots(concurrency);
+    this.baseGapMs = ReadLimiter.gap(gapMs);
+    this.baseConcurrency = ReadLimiter.slots(concurrency);
+    this.apply();
+  }
+
+  private apply() {
+    this.gapMs = this.baseGapMs * this.runs;
+    this.concurrency = Math.max(1, Math.floor(this.baseConcurrency / this.runs));
     // A raised ceiling must wake whoever is already queued, or a run that logs in
     // mid-flight keeps the stricter anonymous bound for the rest of its life.
     while (this.inFlight < this.concurrency && this.waiting.length) {
@@ -244,6 +285,17 @@ export class ReadLimiter {
   }
 
   async acquire(): Promise<void> {
+    // Refresh the live-run count, cheaply: the heartbeat is a small local file write and
+    // this is the only place that knows a read is about to happen. Polled here rather than
+    // once at startup because a job that runs for ten hours sees other jobs come and go,
+    // and a count taken at minute zero is wrong for the rest of the run.
+    if (this.countRuns) {
+      const now = Date.now();
+      if (now - this.lastCount >= 15_000) {
+        this.lastCount = now;
+        try { this.shareWith(this.countRuns()); } catch { /* best effort, as for writes */ }
+      }
+    }
     // The rate half: every caller queues behind one more gap, so starts are spaced
     // regardless of how many callers there are.
     const turn = this.chain.then(async () => { await sleep(this.gapMs); });
@@ -469,6 +521,10 @@ export class Bot {
       : new Pacer({ floorMs: opts.delayMs, ceilMs: Math.max(opts.delayMs * 6, 60_000),
                     busyLagS: opts.maxlag, jitter: 0.1 });
     this.runs = new RunRegistry(process.env.BOT_STATE_DIR ?? '.state');
+    // Reads share the rate between concurrent runs too, off the same heartbeats the write
+    // pacer uses. Without this each overlapping job claims the whole read allowance, and
+    // on Toolforge three long jobs routinely overlap — see READ_LIMITS.
+    this.reads.countRuns = () => this.runs.beat();
     process.on('SIGINT', () => {
       console.log('\n⏹  دریافت SIGINT — پس از پایان صفحهٔ جاری متوقف می‌شوم…');
       this.stopRequested = true;

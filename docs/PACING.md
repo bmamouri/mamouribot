@@ -108,6 +108,18 @@ same client, because that budget is **not ours alone**: several agents work this
 once and every anonymous read on this machine comes out of the same 200/min, so taking most
 of it throttles whoever else is reading — and the symptom lands in *their* run.
 
+**Both figures are per run, and runs overlap**, so the limiter divides the rate between live
+runs off the same heartbeat files `Pacer` uses — spacing multiplied, in-flight bound divided,
+so N runs together make the demand one run does. This is not hypothetical: on 28 نوامبر ۲۰۲۶
+three scheduled jobs were mid-run at once (`cu-daily`, `lf-ib-daily`, `tf-daily` — all long
+ones) with `wikt-trial` continuous beside them. Four processes each claiming 485/min is
+~97% of the allowance, from a bot that believes it is using a quarter. The schedules are
+staggered to avoid this and it happened anyway, because a ten-hour job outlives its slot.
+Verified live: with three other runs heartbeating, a run measured 114/min instead of 485.
+
+The count is re-read every 15s rather than once at startup, for the same reason — a long run
+sees other jobs come and go. A divided bound floors at 1: slow is the goal, deadlocked is not.
+
 Both figures were measured, not reasoned about. `src/read-rate.trial.ts` reports the
 achieved rate and counts `Retry-After`s, 429s and `maxlag` rejections, all of which must be
 zero; it only reads, so it is safe to run at any time:
