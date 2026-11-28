@@ -181,24 +181,37 @@ export function stripTextFragments(text: string): { text: string; changed: boole
  * The whole task: text-fragment directives first (removing one can expose a query string
  * that ended at its `#`), then the tracking parameters of `tracking-params.ts`.
  */
-export function cleanUrls(text: string): { text: string; changed: boolean; fragments: boolean; tracking: boolean; note?: string } {
+export function cleanUrls(text: string): { text: string; changed: boolean; fragments: boolean; tracking: boolean; trackingRemoved: string[]; note?: string } {
   const a = stripTextFragments(text);
   const b = stripTrackingParams(a.text);
   if (!a.changed && !b.changed) {
-    return { text, changed: false, fragments: false, tracking: false, note: 'نشانهٔ #:~:text= یا پارامتر ردیابی یافت نشد' };
+    return { text, changed: false, fragments: false, tracking: false, trackingRemoved: [], note: 'نشانهٔ #:~:text= یا پارامتر ردیابی یافت نشد' };
   }
+  // Deduped once here — both the console note and the edit summary (perPageSummary below)
+  // need the exact keys removed from THIS page, not a generic example list.
+  const trackingRemoved = [...new Set(b.removed)];
   const notes: string[] = [];
   if (a.changed && a.note) notes.push(a.note);
-  if (b.changed) notes.push(`پارامترهای ردیابی: ${[...new Set(b.removed)].join('، ')}`);
-  return { text: b.text, changed: true, fragments: a.changed, tracking: b.changed, note: notes.join('؛ ') || undefined };
+  if (b.changed) notes.push(`پارامترهای ردیابی: ${trackingRemoved.join('، ')}`);
+  return { text: b.text, changed: true, fragments: a.changed, tracking: b.changed, trackingRemoved, note: notes.join('؛ ') || undefined };
 }
 
 const SUMMARY_BOTH = 'حذف برچسب برجسته‌سازی مرورگر (#:~:text=) و پارامترهای ردیابی از نشانی منبع';
 const SUMMARY_FRAGMENT = 'حذف برچسب برجسته‌سازی مرورگر (#:~:text=) از نشانی منبع';
-const SUMMARY_TRACKING = 'حذف پارامترهای ردیابی (مانند fbclid، utm_source و si) از نشانی منبع';
+
+/**
+ * The tracking-parameter clause of a per-page summary, naming the EXACT key(s) this page
+ * lost — never a generic stand-in list like the old constant this replaced
+ * (`'حذف پارامترهای ردیابی (مانند fbclid، utm_source و si) از نشانی منبع'`), which quoted
+ * the same three example codes on every single page regardless of what was actually there.
+ */
+function trackingClause(removed: string[]): string {
+  const list = removed.join('، ');
+  return removed.length === 1 ? `پارامتر ردیابی (${list})` : `پارامترهای ردیابی (${list})`;
+}
 
 /** What `transform` found on each title, for the summary at write time (see `perPageSummary`). */
-const found = new Map<string, { fragments: boolean; tracking: boolean }>();
+const found = new Map<string, { fragments: boolean; tracking: boolean; trackingRemoved: string[] }>();
 
 export const stripTextFragmentTask: BotTask = {
   id: 'strip-text-fragment',
@@ -240,14 +253,18 @@ export const stripTextFragmentTask: BotTask = {
 
   transform(text: string, title: string) {
     const r = cleanUrls(text);
-    if (r.changed) found.set(title, { fragments: r.fragments, tracking: r.tracking });
+    if (r.changed) found.set(title, { fragments: r.fragments, tracking: r.tracking, trackingRemoved: r.trackingRemoved });
     return { text: r.text, changed: r.changed, note: r.note };
   },
 
   perPageSummary(title: string) {
     const f = found.get(title);
     if (!f) return undefined;
-    return f.fragments && f.tracking ? SUMMARY_BOTH : f.fragments ? SUMMARY_FRAGMENT : SUMMARY_TRACKING;
+    if (!f.tracking) return SUMMARY_FRAGMENT;
+    const clause = trackingClause(f.trackingRemoved);
+    return f.fragments
+      ? `حذف برچسب برجسته‌سازی مرورگر (#:~:text=) و ${clause} از نشانی منبع`
+      : `حذف ${clause} از نشانی منبع`;
   },
 
   /**

@@ -7,7 +7,7 @@
  * fa.wikipedia text (research/google-text-fragment-links.md in the companion repo), plus
  * the user's own worked example (کامفیروز).
  */
-import { stripTextFragments } from './strip-text-fragment.js';
+import { stripTextFragments, stripTextFragmentTask } from './strip-text-fragment.js';
 
 let pass = 0;
 const fails: string[] = [];
@@ -176,6 +176,30 @@ console.log('\n== a gate complaint that only CHANGES WORDING is not a fresh defe
   const after = "Persian link target with a LATIN display label: ['[[شماره استاندارد بین\u200cالمللی پیایند|ISSN]]']";
   eq('the before-complaint normalises to the after-complaint',
      stripTextFragments(before).text, after);
+}
+
+console.log('\n== the edit summary names the exact tracking code(s), not a generic example list ==');
+{
+  const title = 'نمونه: پارامتر ردیابی یکتا';
+  stripTextFragmentTask.transform('https://x.com/a?fbclid=1', title);
+  const s = stripTextFragmentTask.perPageSummary!(title) ?? '';
+  ok('names the single removed key', s.includes('fbclid'), s);
+  ok('singular wording for one key', s.includes('پارامتر ردیابی ('), s);
+  ok('no leftover fragment clause', !s.includes('#:~:text='), s);
+}
+{
+  const title = 'نمونه: چند پارامتر ردیابی';
+  stripTextFragmentTask.transform('https://x.com/a?fbclid=1&utm_source=t', title);
+  const s = stripTextFragmentTask.perPageSummary!(title) ?? '';
+  ok('names both removed keys', s.includes('fbclid') && s.includes('utm_source'), s);
+  ok('plural wording for more than one key', s.includes('پارامترهای ردیابی ('), s);
+}
+{
+  const title = 'نمونه: برچسب و پارامتر با هم';
+  stripTextFragmentTask.transform('https://x.com/a?fbclid=1#:~:text=hello', title);
+  const s = stripTextFragmentTask.perPageSummary!(title) ?? '';
+  ok('mentions the text-fragment clause', s.includes('#:~:text='), s);
+  ok('still names the exact key, not a generic list', s.includes('fbclid') && !s.includes('utm_source'), s);
 }
 
 console.log(`\n${pass} گذشت، ${fails.length} افتاد`);

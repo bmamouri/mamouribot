@@ -33,11 +33,15 @@ The directive can be anywhere: in a citation's `url=`/`نشانی=`, a bare URL 
 bracketed external link, plain text, or an internal wikilink. So `transform` scans the raw text
 for every `#` instead of handling templates separately.
 
-Edit summary, per page, by what was found:
+Edit summary, per page, by what was found. The tracking clause names the EXACT key(s) that
+page lost, not a generic stand-in list — a page that only carried `si` says «پارامتر ردیابی
+(si)», never the three example codes shown here:
 
-- both: `حذف برچسب برجسته‌سازی مرورگر (#:~:text=) و پارامترهای ردیابی از نشانی منبع`
 - fragment only: `حذف برچسب برجسته‌سازی مرورگر (#:~:text=) از نشانی منبع`
-- tracking only: `حذف پارامترهای ردیابی (مانند fbclid، utm_source و si) از نشانی منبع`
+- tracking only, one key: `حذف پارامتر ردیابی (fbclid) از نشانی منبع`
+- tracking only, several keys: `حذف پارامترهای ردیابی (fbclid، utm_source) از نشانی منبع`
+- both: `حذف برچسب برجسته‌سازی مرورگر (#:~:text=) و پارامتر(های) ردیابی (…) از نشانی منبع`,
+  e.g. `حذف برچسب برجسته‌سازی مرورگر (#:~:text=) و پارامتر ردیابی (si) از نشانی منبع`
 
 ## Tracking parameters
 
