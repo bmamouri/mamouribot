@@ -109,11 +109,26 @@ async function pageInfo(bot: Bot, titles: string[]): Promise<Map<string, PageInf
   return out;
 }
 
+/**
+ * Labels and aliases, for matching a headline that names the subject differently.
+ * Optional: without them only the title is matched, so any failure returns what it has.
+ *
+ * Wikidata's maxlag includes the query service lag, which runs to minutes (wdqs1022 at
+ * 14 s, ۲۸ نوامبر ۲۰۲۶), and with the default maxlag=5 a read stayed refused until core
+ * threw a fatal «maxlag پایدار». That ended the 34-day backfill after 17 days. Reads do
+ * not load the servers the way writes do, so this one asks for a looser bound.
+ */
 async function wikidataNames(bot: Bot, qids: string[]): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   for (let i = 0; i < qids.length; i += 50) {
-    const d = await bot.apiGetOn(WD_API, { action: 'wbgetentities', ids: qids.slice(i, i + 50).join('|'),
-      props: 'labels|aliases', languages: 'fa|en' });
+    let d: any;
+    try {
+      d = await bot.apiGetOn(WD_API, { action: 'wbgetentities', ids: qids.slice(i, i + 50).join('|'),
+        props: 'labels|aliases', languages: 'fa|en', maxlag: '120' });
+    } catch (e) {
+      console.log(`  ویکی‌داده در دسترس نبود (${(e as Error).message})؛ ادامه بی برچسب‌ها`);
+      return out;
+    }
     for (const [q, e] of Object.entries<any>(d.entities ?? {})) {
       const names = [e.labels?.fa?.value, e.labels?.en?.value,
         ...(e.aliases?.fa ?? []).map((a: any) => a.value)].filter(Boolean);
@@ -375,17 +390,21 @@ async function doDay(ctx: Ctx, iso: string, live: boolean, today: string): Promi
   return 'refreshed';
 }
 
-/** Before any day: a day saved while its header is missing renders a red link to it. */
+/**
+ * Before any day: a day saved while its header is missing renders a red link to it.
+ * Created once, then left alone: it is a template people adjust (the prev/next order
+ * was changed by hand on ۲۸ نوامبر ۲۰۲۶), and rewriting it on every run reverted them.
+ */
 async function publishHeader(bot: Bot, live: boolean) {
   const hdr = renderHeader();
   const cur = await readPage(bot, HEADER);
-  if (cur && cur.text.trim() === hdr.trim()) return;
+  if (cur) return;
   gate(HEADER, hdr, ['braces']);   // a template: its {{{parameters}}} are meant
-  if (live) await bot.edit(HEADER, hdr, 'سرصفحهٔ مشترک واکاوی بازدید روزانه', cur?.revid ?? 0, cur?.ts ?? '', { allowCreate: true });
+  if (live) await bot.edit(HEADER, hdr, 'سرصفحهٔ مشترک واکاوی بازدید روزانه', 0, '', { allowCreate: true });
   else console.log(`\n[سرصفحه]\n${hdr}`);
 }
 
-async function publishIndex(bot: Bot, live: boolean) {
+async function publishIndex(bot: Bot, live: boolean, signature = true) {
   // Days that exist, from the subpage list.
   const days: string[] = [];
   let cont: Record<string, string> = {};
@@ -410,6 +429,7 @@ async function publishIndex(bot: Bot, live: boolean) {
     gate(ROOT, text);
     await bot.edit(ROOT, text, 'به‌روزرسانی فهرست روزها', idx?.revid ?? 0, idx?.ts ?? '', { allowCreate: true });
   }
+  if (!signature) return;
   // «آخرین به‌روزرسانی» on ویکی‌پدیا:گزارش دیتابیس transcludes <report>/امضا, as for the
   // other reports. Written on every live run, so the column shows the run, not the last
   // time the index text changed.
@@ -442,7 +462,13 @@ export async function runTopviewsReport(argv: string[]) {
   for (const iso of dates) {
     try {
       const r = await doDay(ctx, iso, live, today);
-      if (live && (r === 'created' || r === 'refreshed')) { wrote++; await bot.paceWrite(); }
+      if (live && (r === 'created' || r === 'refreshed')) {
+        wrote++;
+        // The index lists the days, so a new day goes in at once. Left to the end, a
+        // 34-day backfill showed none of its days for hours (۲۸ نوامبر ۲۰۲۶).
+        if (r === 'created') await publishIndex(bot, live, false);
+        await bot.paceWrite();
+      }
     } catch (e) {
       if (e instanceof BotStop && e.fatal) throw e;
       console.error(`  خطا در ${iso}: ${(e as Error).message}`);

@@ -366,11 +366,17 @@ export function renderDay(iso: string, rows: Row[]): string {
 export function renderHeader(): string {
   return [
     '<div style="text-align:center; font-size:110%; margin-bottom:0.5em;">'
-    // RTL: the first item sits on the right, so «روز بعد» comes first in the source and
-    // the row reads «روز قبل ← · date · → روز بعد» left to right, earlier days on the left.
-    + '{{#ifexist:{{{بعدی|}}}|[[{{{بعدی}}}|روز بعد →]] · }}'
+    // RTL, read from the right: «روز قبل» first, then the date, then «روز بعد». On screen,
+    // left to right: «→ روز بعد   date   روز قبل ←», each arrow on the OUTER side of its
+    // link (operator, ۲۹ نوامبر ۲۰۲۶). In an RTL line the logical order is the reading
+    // order, so «← روز قبل» puts the arrow on the right and «روز بعد →» on the left.
+    // Measured on the rendered glyph positions, not reasoned: swapping the two link
+    // orders and arrow sides by intuition got this wrong twice.
+    // The separator is a bar, not «·»: next to Persian digits a middle dot reads as «۰»,
+    // and «(۳ آبان ۱۴۰۵)·» rendered as «۱۴۰۵)۰».
+    + '{{#ifexist:{{{قبلی|}}}|[[{{{قبلی}}}|← روز قبل]]&nbsp;&nbsp;&#124;&nbsp;&nbsp;}}'
     + "'''{{{تاریخ}}}''' ({{{جلالی}}})"
-    + '{{#ifexist:{{{قبلی|}}}| · [[{{{قبلی}}}|← روز قبل]]}}</div>',
+    + '{{#ifexist:{{{بعدی|}}}|&nbsp;&nbsp;&#124;&nbsp;&nbsp;[[{{{بعدی}}}|روز بعد →]]}}</div>',
     '<div style="font-size:90%; margin-bottom:1em;">',
     `* شمار بازدیدها از رابط برنامه‌نویسی آمار بازدید ویکی‌مدیا است و تنها بازدید کاربران (نه ربات‌های شناخته‌شده) را می‌شمارد. روز بر پایهٔ زمان هماهنگ جهانی است، پس ساعت‌های پایانی آن در ایران در روز بعد می‌افتد.`,
     '* «روز قبل» شمار واقعی بازدید روز پیش است، حتی اگر مقاله آن روز در فهرست نبوده باشد. «نسبت به معمول» بازدید این روز تقسیم بر میانهٔ بازدید سی روز پیش از آن است.',
@@ -405,8 +411,11 @@ export function renderIndexTail(days: string[], handmade: string[]): string {
       byMonth.get(k)!.map(d => `[[${dayTitle(d)}|${faDigits(Number(d.slice(8)))}]]`).join(' · '));
   }
   if (handmade.length) {
-    out.push('=== پیشینه ===', 'واکاوی‌های دستی پیشین، که این گزارش از آن‌ها الگو گرفته است:');
-    for (const t of handmade) out.push(`* [[${t}|${t.slice(HANDMADE_PREFIX.length)}]]`);
+    // One line, not a list: as a bulleted list under its own heading it looked like part of
+    // this report's own run of days, and its gaps read as gaps in the report (۲۹ نوامبر ۲۰۲۶).
+    out.push('', '== واکاوی‌های دستی ==',
+      'روزهای زیر را ویرایشگران جدا از این گزارش و به‌صورت دستی ساخته‌اند و قالب و گروه‌بندی آن‌ها با روزهای بالا یکی نیست: '
+      + handmade.map(t => `[[${t}|${t.slice(HANDMADE_PREFIX.length)}]]`).join(' · '));
   }
   out.push('', '== همچنین ببینید ==',
     '* [[ویکی‌پدیا:پربازدیدترین‌ها]]',
