@@ -27,6 +27,7 @@ export function selfTest(): string {
   if (classify(4000, 3800, ['رده:کشورها']) !== 'steady') return fail('steady');
   if (classify(300000, 600, []) !== 'research') return fail('spike');
   if (classify(4000, 0, []) !== 'research') return fail('new entry');
+  if (classify(9000, 100, ['رده:وبگاه‌های پورنوگرافی و شهوانی']) !== 'group') return fail('porn site not grouped');
   // Substring must not match: «رده:کنش‌های جنسی در هنر» is not on the list.
   if (classify(300000, 600, ['رده:کنش‌های جنسی در هنر']) !== 'research') return fail('category substring matched');
 

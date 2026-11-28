@@ -118,7 +118,13 @@ export const GROUP_CATEGORIES = new Set([
   'برهنگی زنانه در هنر', 'زنان و تمایلات جنسی', 'رسوایی‌های جنسی', 'فیلم‌های سکسی-کمدی آمریکایی',
 ].map(c => `رده:${c}`));
 
-export const inGroup = (cats: string[]) => cats.some(c => GROUP_CATEGORIES.has(c));
+/**
+ * Plus any category naming pornography: «وبگاه‌های پورنوگرافی و شهوانی», «بازیگران زن فیلم‌های
+ * پورنو اهل …» and the like come in dozens of per-country variants, so these two stems are
+ * matched inside the name. Both are specific enough not to catch anything else.
+ */
+const GROUP_STEMS = /پورنو|شهوانی/;
+export const inGroup = (cats: string[]) => cats.some(c => GROUP_CATEGORIES.has(c) || GROUP_STEMS.test(c));
 
 export function classify(views: number, baseline: number, cats: string[]): Kind {
   if (inGroup(cats)) return 'group';

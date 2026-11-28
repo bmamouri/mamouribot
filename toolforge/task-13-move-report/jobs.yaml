@@ -145,7 +145,7 @@
 # «واکاوی بازدید روزانه» (--report topviews): the top 100 of yesterday with the reason for
 # each spike, researched with Brave news search and written by LiftWing's llm-qwen38-27b,
 # every sentence gated against the source it cites. Docs: docs/task-13-topviews.md.
-# Needs the BRAVE_API_KEY tool envvar; BRAVE_MONTHLY_QUERY_CAP (default 4000) bounds cost.
+# Needs the BRAVE_API_KEY tool envvar; BRAVE_MONTHLY_QUERY_CAP (default 4000) bounds cost; the Brave dashboard has a $20/month spend limit.
 # 09:30 UTC: AQS publishes yesterday's top list in the early morning UTC, usually by 06:00.
 # Each run also refreshes the two days before (rows still «نامشخص» only). ~25 min.
 - name: tv-dry

@@ -24,8 +24,8 @@ the bot never edits. The plan and the decisions behind it are in the parent repo
    page. The first 100 remaining form the list.
 2. For each title, user views for D−30 … D. Real D−1, and the median of the 30 days before.
 3. `classify()`:
-   - **group** if any non-hidden category is in `GROUP_CATEGORIES` (exact names). These
-     rows go in one collapsed table.
+   - **group** if any non-hidden category is in `GROUP_CATEGORIES` (exact names), or its
+     name contains «پورنو» or «شهوانی». These rows go in one collapsed table.
    - **steady** if the median is ≥ 1,000 and D is within 0.67–1.5× of it. These get the
      fixed «پایدار» sentence.
    - **research** otherwise. At most `MAX_RESEARCHED` (60) of these a day.
@@ -59,8 +59,12 @@ page is never touched again. `{{nobots}}` stops the bot completely.
 
 - **Brave:** about 25–60 queries a day, plus about 1,700 once for the backfill. They are
   counted per calendar month in `$BOT_STATE_DIR/topviews/brave-usage.json` and capped by
-  `BRAVE_MONTHLY_QUERY_CAP` (default 4,000, which keeps the $100 cap until the plan's
-  per-1k price is confirmed). At the cap, rows become «نامشخص» and the page still
+  `BRAVE_MONTHLY_QUERY_CAP` (default 4,000). The plan is postpaid at $5 per 1,000 with $5 a
+  month of free credit, and a **$20 monthly spend limit is set in the Brave dashboard**
+  (Usage limits, ۲۸ نوامبر ۲۰۲۶), so the account stops at $25 of usage, 5,000 requests,
+  for both keys together. Past that Brave answers 402 and the bot stops searching for the
+  run. Expected use is about 2,000 a month (daily run plus refreshes), about $5 out of
+  pocket; the backfill adds about 1,200 once. At the cap, rows become «نامشخص» and the page still
   publishes.
 - **LiftWing:** free. From outside Wikimedia Cloud, the anonymous class rate-limits a
   burst of about 50 calls with `retry-after` of 60–140 s (measured ۲۸ نوامبر ۲۰۲۶), so

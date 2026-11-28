@@ -26,7 +26,13 @@ const WD_API = 'https://www.wikidata.org/w/api.php';
 const BRAVE = 'https://api.search.brave.com/res/v1/news/search';
 const LLM_MODEL = 'llm-qwen38-27b';
 const LLM_URL = `https://api.wikimedia.org/service/lw/inference/v1/models/${LLM_MODEL}/openai/v1/chat/completions`;
-/** Brave queries per calendar month. $100 cap ÷ the plan's price; 4,000 until the price is confirmed. */
+/**
+ * Brave queries per calendar month, this report only. The plan is postpaid at $5 per 1,000
+ * (dashboard, ۲۸ نوامبر ۲۰۲۶: 233 requests, $1.17) with $5 a month of free credit, and the
+ * operator set a $20 spend limit in the dashboard (۲۸ نوامبر ۲۰۲۶), so the account stops at
+ * $25 of usage = 5,000 requests. 4,000 leaves room for the account's other key; the Brave
+ * limit is the hard stop, and its 402 ends searching for the run (see search()).
+ */
 const BRAVE_CAP = Number(process.env.BRAVE_MONTHLY_QUERY_CAP ?? 4000);
 const STATE = () => `${process.env.BOT_STATE_DIR ?? '.state'}/topviews`;
 
@@ -145,7 +151,14 @@ class Brave {
     writeFileSync(this.path, JSON.stringify(this.usage));
     let j: any;
     try { j = await getJson(`${BRAVE}?${qs}`, { 'X-Subscription-Token': this.key!, Accept: 'application/json' }); }
-    catch (e) { console.log(`  جست‌وجو شکست خورد: ${(e as Error).message}`); return []; }
+    catch (e) {
+      const msg = (e as Error).message;
+      console.log(`  جست‌وجو شکست خورد: ${msg}`);
+      // 402: the account's monthly spend limit is reached. 401/403: the key is wrong.
+      // Every later query would fail the same way, so stop asking.
+      if (/HTTP (401|402|403)\b/.test(msg)) { this.disabled = true; console.log('  جست‌وجو برای این اجرا خاموش شد'); }
+      return [];
+    }
     return (j?.results ?? []).map((r: any): NewsResult => {
       let host = r.meta_url?.hostname ?? '';
       try { host = host || new URL(r.url).hostname; } catch { /* keep */ }
@@ -362,14 +375,17 @@ async function doDay(ctx: Ctx, iso: string, live: boolean, today: string): Promi
   return 'refreshed';
 }
 
-async function publishFrame(bot: Bot, live: boolean) {
+/** Before any day: a day saved while its header is missing renders a red link to it. */
+async function publishHeader(bot: Bot, live: boolean) {
   const hdr = renderHeader();
   const cur = await readPage(bot, HEADER);
-  if (!cur || cur.text.trim() !== hdr.trim()) {
-    gate(HEADER, hdr, ['braces']);   // a template: its {{{parameters}}} are meant
-    if (live) await bot.edit(HEADER, hdr, 'سرصفحهٔ مشترک واکاوی بازدید روزانه', cur?.revid ?? 0, cur?.ts ?? '', { allowCreate: true });
-    else console.log(`\n[سرصفحه]\n${hdr}`);
-  }
+  if (cur && cur.text.trim() === hdr.trim()) return;
+  gate(HEADER, hdr, ['braces']);   // a template: its {{{parameters}}} are meant
+  if (live) await bot.edit(HEADER, hdr, 'سرصفحهٔ مشترک واکاوی بازدید روزانه', cur?.revid ?? 0, cur?.ts ?? '', { allowCreate: true });
+  else console.log(`\n[سرصفحه]\n${hdr}`);
+}
+
+async function publishIndex(bot: Bot, live: boolean) {
   // Days that exist, from the subpage list.
   const days: string[] = [];
   let cont: Record<string, string> = {};
@@ -414,6 +430,7 @@ export async function runTopviewsReport(argv: string[]) {
     dates = Array.from({ length: REFRESH_DAYS }, (_, k) => addDays(today, -1 - k)).reverse();
   }
 
+  await publishHeader(bot, live);
   let wrote = 0;
   for (const iso of dates) {
     try {
@@ -425,6 +442,6 @@ export async function runTopviewsReport(argv: string[]) {
       if ((e as Error).message.startsWith('GATE FAILED')) throw e;
     }
   }
-  await publishFrame(bot, live);
+  await publishIndex(bot, live);
   console.log(`\nپایان: ${wrote} صفحه نوشته شد؛ جست‌وجوهای این ماه: ${ctx.brave.used()}/${BRAVE_CAP}`);
 }
