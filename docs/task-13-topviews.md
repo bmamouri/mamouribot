@@ -6,15 +6,22 @@ spike and a news source. It writes report pages only, under
 task ۱۳, it needs no permission request.
 
 It was suggested by Sunfyre's hand-made pages
-(`ویکی‌پدیا:تحلیل بازدید روزانه مقالات ویکی‌پدیا فارسی/…`), which the index links to and
-the bot never edits. The plan and the decisions behind it are in the parent repository,
+(`ویکی‌پدیا:تحلیل بازدید روزانه مقالات ویکی‌پدیا فارسی/…`), which the bot never edits. The
+plan and the decisions behind it are in the parent repository,
 `proposals/daily-topviews-analysis-bot.md`.
+
+The index used to carry a «واکاوی‌های دستی» section listing those pages by date. Now that
+the bot covers the same October days itself, that put each date in the index twice, in two
+formats, with nothing saying which was authoritative — so it is one see-also link instead.
+It points at the **newest** hand-made page, because the obvious parent title
+`ویکی‌پدیا:تحلیل بازدید روزانه مقالات ویکی‌پدیا فارسی` has never been created and linking
+it would be a red link.
 
 ## Pages
 
 | page | written by |
 |---|---|
-| `…/واکاوی بازدید روزانه` | index: a human-editable intro above `INDEX_MARKER`, then the latest day transcluded, then the days by month |
+| `…/واکاوی بازدید روزانه` | index: a human-editable intro above `INDEX_MARKER`, then the latest day transcluded, then the days by month, then see-also |
 | `…/واکاوی بازدید روزانه/سرصفحه` | shared header template: prev/next, Jalali date, method notes, the AI note |
 | `…/واکاوی بازدید روزانه/<۲۴ اکتبر ۲۰۲۶>` | one per UTC day |
 
@@ -47,6 +54,32 @@ the bot never edits. The plan and the decisions behind it are in the parent repo
 7. `renderDay()`, `checkWikitext()`, then save with `createonly`, and check the result with
    `action=parse`.
 
+## Numbers in RTL cells
+
+The «تغییر» and «نسبت به معمول» cells wrap their value in `<span dir="ltr">`. Without it
+«×۱۶۵» renders as «۱۶۵×» and «+۱٬۲۰۰» puts its sign on the right: `×`, `+` and `−` are
+bidi-**neutral**, Persian digits are AN, and in an RTL paragraph a neutral at the edge of a
+number takes the paragraph's direction and is painted on the far side. The source order is
+already correct, so this is invisible in the wikitext and `action=parse` reports nothing —
+check it by measuring rendered glyph positions in a browser, as
+`lessons/rtl-and-layout/` and the units lesson both require.
+
+`<bdi>` is **not** enough here. It isolates the run from its neighbours but leaves the
+neutral resolving to the paragraph's RTL. `dir="ltr"` starts a new embedding level, which
+is what puts the sign first.
+
+Pages published before ۲۹ نوامبر ۲۰۲۶ were written without it, and `doDay()` will not touch
+a day older than `REFRESH_DAYS`, so they are fixed by a one-off pass:
+
+```sh
+npx tsx src/tasks/task-13/reports-cli.ts --report topviews --reformat          # dry
+npx tsx src/tasks/task-13/reports-cli.ts --report topviews --reformat --live
+```
+
+It rewrites presentation only — no search, no model, no cost — matches a cell only when it
+still has the shape the bot wrote, and is idempotent, so a second run is a no-op and a page
+edited by hand is left alone.
+
 ## Human edits
 
 Every reason cell ends with `<!--ربات:<title>:<hash>-->`, where the hash is computed over
@@ -71,6 +104,30 @@ page is never touched again. `{{nobots}}` stops the bot completely.
   calls are spaced `TOPVIEWS_LLM_GAP_MS` (2.5 s) apart and `Retry-After` is followed.
   Toolforge counts as a "known client" (200 req/s), so this matters only for local runs.
   Five failures in a row stop the model for the rest of the run.
+
+## What a full-2026 backfill would cost (measured ۲۹ نوامبر ۲۰۲۶)
+
+One Brave query per researched row, and the backfill logs give the real rate: **46.2
+researched rows per day** (34 days, range 26–60). The bot holds 36 days (۲۴ اکتبر–۲۸
+نوامبر), so ۱ ژانویه–۲۸ نوامبر leaves **296 days ≈ 13,700 queries ≈ $68** at $5/1,000.
+LiftWing is free, so that is the whole bill. It cannot be done in one month: the
+`BRAVE_MONTHLY_QUERY_CAP` is 4,000 and the dashboard spend limit is $20/month, which is
+exactly 4,000 queries — so it is **four months** of capped runs, or the limits have to be
+raised deliberately.
+
+**Before spending that, know that most of it buys «نامشخص».** `src/tasks/task-13/brave-freshness.trial.ts`
+probes the news index one query per month, with the broadest possible Persian query
+(«ایران»), and asks how many results are actually dated inside that month:
+
+| ۰۱ | ۰۲ | ۰۳ | ۰۴ | ۰۵ | ۰۶ | ۰۷ | ۰۸ | ۰۹ | ۱۰ | ۱۱ |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2 | 1 | 7 | 9 | **0** | 1 | 5 | 10 | 6 | 10 | 10 |
+
+Brave's news index is recent-first: it is complete for the last ~3 months and thin to empty
+before that. A January row has almost nothing to match against, so it researches to
+«نامشخص» and the query is still charged. Backfilling **September onward** is worth it;
+**January–June is paying full price for blank reasons**. Re-run the trial before deciding —
+it costs 11 queries.
 
 ## Measured (dry runs, ۲۸ نوامبر ۲۰۲۶)
 
@@ -98,7 +155,14 @@ npx tsx src/tasks/task-13/reports-cli.ts --report topviews --date 2026-11-26  # 
 TOPVIEWS_DRY_OUT=/tmp/tv npx tsx …                                            # also write the wikitext to /tmp/tv/<date>.wiki
 … --live --from 2026-10-24 --to 2026-11-27                                    # backfill
 … --no-llm | --no-search
+… --reformat [--live]                                                         # bidi pass over every existing day
 ```
+
+The day a run covers is **yesterday UTC**. A report for ۲۹ نوامبر cannot exist until ۳۰
+نوامبر, and `tv-daily` is at 09:30 UTC — so east of UTC the newest page always looks a day
+behind the local date. That is the AQS data not existing yet, not a stalled job; check
+`toolforge jobs show tv-daily` and the tail of `~/logs/tv-daily.out` before assuming
+otherwise, and compare the log's mtime with `date -u`, since `.err` is never cleared.
 
 Toolforge: `tv-dry`, `tv-daily` (`30 9 * * *`), and a one-off `tv-backfill`, all in
 `toolforge/task-13-move-report/jobs.yaml`. Before the first run:
