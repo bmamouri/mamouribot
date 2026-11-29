@@ -135,6 +135,14 @@ export function selfTest(): string {
   // Credit survives as ONE see-also link, to the newest page — and to a page that exists.
   if ((withHand.match(/تحلیل بازدید روزانه/g) ?? []).length !== 1) return fail('expected exactly one handmade link');
   if (!withHand.includes('/۳۰ اکتبر ۲۰۲۶|')) return fail('handmade link should point at the newest page');
+  // The gate rejects an em dash, and the first live run of this line hit exactly that.
+  // The index gate below would catch it too, but only for the `idx` built above, which
+  // passes no handmade pages — so assert it on the variant that actually has the line.
+  {
+    const p = checkWikitext('ویکی‌پدیا:آزمایش/index-handmade', renderIndex(null, withHand))
+      .filter(q => !q.includes('signature leak'));
+    if (p.length) return fail(`index-with-handmade gate: ${p.join('; ')}`);
+  }
   const idx = renderIndex('مقدمهٔ دستی.\n\n<!-- ربات: از این خط به پایین را ربات بازنویسی می‌کند -->\nکهنه', tail);
   if (!idx.startsWith('مقدمهٔ دستی.') || idx.includes('کهنه')) return fail('index merge');
   // The header is a template: its {{{parameters}}} are meant, so the brace-arity audit is off.

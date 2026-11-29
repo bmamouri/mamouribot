@@ -485,7 +485,9 @@ export function renderIndexTail(days: string[], handmade: string[] = []): string
     ...(handmade.length
       // One see-also line, pointing at a page that exists, instead of a section of dated
       // links that duplicates this index's own day list.
-      ? [`* [[${handmade[handmade.length - 1]}|واکاوی‌های دستی ویرایشگران]] — مجموعه‌ای جدا از این گزارش، با قالبی دیگر`]
+      // «؛» rather than an em dash: gates.py rejects U+2014 as an English habit, and it
+      // caught this line on the live run that first published it.
+      ? [`* [[${handmade[handmade.length - 1]}|واکاوی‌های دستی ویرایشگران]]؛ مجموعه‌ای جدا از این گزارش، با قالبی دیگر`]
       : []),
     '', '[[رده:گزارش‌های دیتابیس ویکی‌پدیا|واکاوی بازدید روزانه]]');
   return out.join('\n');
