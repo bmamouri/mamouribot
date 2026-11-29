@@ -16,7 +16,7 @@ import { checkWikitext } from '../../lib/gates.js';
 import {
   HANDMADE_PREFIX, HEADER, MAX_RESEARCHED, REFRESH_DAYS, ROOT, STEADY_REASON, TOP_N, UNKNOWN_REASON,
   addDays, checkReason, classify, coreName, dayTitle, daysBetween, faGreg, median, mergeRefresh, nameVariants,
-  parseFaGreg, readCells, renderDay, renderHeader, renderIndex, renderIndexTail,
+  parseFaGreg, readCells, reformatNumberCells, renderDay, renderHeader, renderIndex, renderIndexTail,
   type ModelOut, type NewsResult, type Reason, type Row,
 } from './topviews-report.js';
 
@@ -438,10 +438,56 @@ async function publishIndex(bot: Bot, live: boolean, signature = true) {
   await bot.edit(sig, '‏~~~~~', 'به‌روزرسانی زمان آخرین اجرا', s?.revid ?? 0, s?.ts ?? '', { allowCreate: true });
 }
 
+/**
+ * One-off: re-wrap the signed number cells of every day page already published.
+ *
+ * `--reformat`. The bidi isolate added ۲۹ نوامبر ۲۰۲۶ shapes only pages the bot writes
+ * from now on, and `doDay()` refuses to touch a day older than REFRESH_DAYS, so without
+ * this the days published before that date would render «۱۶۵×» for ever and the report
+ * would contradict itself page by page.
+ *
+ * Presentation only: no search, no model, no money. It rewrites a cell only when the cell
+ * still matches the shape the bot itself wrote, and it is idempotent, so running it twice
+ * is a no-op and a page a human has reformatted by hand is left alone.
+ */
+async function reformatAllDays(bot: Bot, live: boolean) {
+  const titles: string[] = [];
+  let cont: Record<string, string> = {};
+  for (;;) {
+    const d = await bot.apiGet({ action: 'query', list: 'allpages', apnamespace: '4',
+      apprefix: `${ROOT.replace(/^ویکی‌پدیا:/, '')}/`, aplimit: 'max', ...cont });
+    for (const p of d.query.allpages) if (parseFaGreg(p.title.slice(ROOT.length + 1))) titles.push(p.title);
+    if (!d.continue) break;
+    cont = d.continue;
+  }
+  titles.sort();
+  console.log(`\nقالب‌بندی دوبارهٔ ستون‌های عددی: ${titles.length} روز`);
+  let touched = 0;
+  for (const title of titles) {
+    const cur = await readPage(bot, title);
+    if (!cur) continue;
+    if (Bot.isOptedOut(cur.text)) { console.log(`  ⊘ ${title} — {{nobots}}`); continue; }
+    const { text, changed } = reformatNumberCells(cur.text);
+    if (!changed || text === cur.text) { console.log(`  = ${title} — تغییری لازم نبود`); continue; }
+    gate(title, text);
+    if (!live) { console.log(`  ✎ ${title} — ${changed} خانه (آزمایشی)`); touched++; continue; }
+    await bot.edit(title, text, 'اصلاح جهت‌نمایی نشانه‌های ریاضی در ستون‌های «تغییر» و «نسبت به معمول»', cur.revid, cur.ts);
+    await verify(bot, title);
+    touched++;
+    await bot.paceWrite();
+  }
+  console.log(`\nپایان قالب‌بندی: ${touched} صفحه`);
+}
+
 export async function runTopviewsReport(argv: string[]) {
   const arg = (n: string) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
   const live = argv.includes('--live');
   const bot = new Bot({ dryRun: !live, delayMs: 15_000, limit: 0, maxlag: 5, flagEdits: false });
+  if (argv.includes('--reformat')) {
+    await reformatAllDays(bot, live);
+    await publishIndex(bot, live);
+    return;
+  }
   const ctx: Ctx = { bot, brave: new Brave(process.env.BRAVE_API_KEY), llm: new Llm(),
     useLlm: !argv.includes('--no-llm'), useSearch: !argv.includes('--no-search') };
   const today = new Date().toISOString().slice(0, 10);

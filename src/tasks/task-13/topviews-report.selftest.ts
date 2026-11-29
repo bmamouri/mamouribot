@@ -7,7 +7,7 @@
 import { checkWikitext } from '../../lib/gates.js';
 import {
   UNKNOWN_REASON, addDays, checkReason, classify, dayTitle, faGreg, faJalali, mergeRefresh,
-  nameVariants, parseFaGreg, readCells, renderDay, renderHeader, renderIndex, renderIndexTail,
+  nameVariants, parseFaGreg, readCells, reformatNumberCells, renderDay, renderHeader, renderIndex, renderIndexTail,
   type NewsResult, type Row,
 } from './topviews-report.js';
 
@@ -92,8 +92,49 @@ export function selfTest(): string {
     return fail('refresh downgraded a label');
   }
 
+  // ---- bidi: a sign next to Persian digits must stay on the left ----
+  // These cells render «۱۶۵×» without the isolate, because ×, + and − are bidi-NEUTRAL and
+  // take the paragraph's RTL direction. Verified against measured glyph positions in a
+  // browser (۲۹ نوامبر ۲۰۲۶), not by reading the source, which looks correct either way.
+  const day = renderDay('2026-11-23', [
+    { rank: 1, title: 'الف', views: 5000, prev: 3800, baseline: 30, kind: 'research' as const },
+    { rank: 2, title: 'ب', views: 900, prev: 2000, baseline: 2500, kind: 'research' as const },
+  ] as any);
+  if (!/<span dir="ltr">×[۰-۹٬٫]+<\/span>/.test(day)) return fail('ratio cell not bidi-isolated');
+  if (!/<span dir="ltr">[+−][۰-۹٬٫]+<\/span>/.test(day)) return fail('change cell not bidi-isolated');
+  if (!/<span dir="ltr">[+−][۰-۹٬٫]+٪<\/span>/.test(day)) return fail('percent not bidi-isolated');
+  // A bare sign next to digits must not survive anywhere in a rendered day.
+  for (const m of day.matchAll(/\| ([+−×][۰-۹])/g)) return fail(`unisolated sign: ${m[1]}`);
+
+  // ---- the one-off reformat of pages already published ----
+  const old = '|-\n| data-sort-value="1" | ۱\n| [[ت]]\n| data-sort-value="4961" | ۴٬۹۶۱\n'
+    + '| data-sort-value="30" | ۳۰\n| data-sort-value="4931" | +۴٬۹۳۱ (+۱۶٬۴۳۶٫۷٪)\n'
+    + '| data-sort-value="165.37" | ×۱۶۵\n';
+  const r1 = reformatNumberCells(old);
+  if (r1.changed !== 2) return fail(`reformat found ${r1.changed} cells, expected 2`);
+  if (!r1.text.includes('| <span dir="ltr">×۱۶۵</span>')) return fail('reformat missed the ratio');
+  if (!r1.text.includes('<span dir="ltr">+۴٬۹۳۱</span> (<span dir="ltr">+۱۶٬۴۳۶٫۷٪</span>)')) {
+    return fail('reformat missed the change cell');
+  }
+  // Idempotent: a second pass must be a no-op, or a scheduled re-run keeps re-editing.
+  if (reformatNumberCells(r1.text).changed !== 0) return fail('reformat is not idempotent');
+  // It must not touch the plain count columns, «تازه», or anything outside those two cells.
+  if (!r1.text.includes('| data-sort-value="4961" | ۴٬۹۶۱')) return fail('reformat touched a count cell');
+  const neutral = '| data-sort-value="0" | تازه\n| [[خ]] — ×۵ در متن\n';
+  if (reformatNumberCells(neutral).changed !== 0) return fail('reformat touched prose or «تازه»');
+
   // Index keeps a human's intro above the marker.
   const tail = renderIndexTail(['2026-10-24', '2026-11-23'], []);
+  // The «واکاوی‌های دستی» SECTION is gone: the bot now covers those days itself, and the
+  // same date listed twice in two formats tells a reader nothing about which to trust.
+  if (tail.includes('== واکاوی‌های دستی ==')) return fail('handmade section still rendered');
+  const withHand = renderIndexTail(['2026-11-23'],
+    ['ویکی‌پدیا:تحلیل بازدید روزانه مقالات ویکی‌پدیا فارسی/۰۱ اکتبر ۲۰۲۶',
+     'ویکی‌پدیا:تحلیل بازدید روزانه مقالات ویکی‌پدیا فارسی/۳۰ اکتبر ۲۰۲۶']);
+  if (withHand.includes('== واکاوی‌های دستی ==')) return fail('handmade section still rendered');
+  // Credit survives as ONE see-also link, to the newest page — and to a page that exists.
+  if ((withHand.match(/تحلیل بازدید روزانه/g) ?? []).length !== 1) return fail('expected exactly one handmade link');
+  if (!withHand.includes('/۳۰ اکتبر ۲۰۲۶|')) return fail('handmade link should point at the newest page');
   const idx = renderIndex('مقدمهٔ دستی.\n\n<!-- ربات: از این خط به پایین را ربات بازنویسی می‌کند -->\nکهنه', tail);
   if (!idx.startsWith('مقدمهٔ دستی.') || idx.includes('کهنه')) return fail('index merge');
   // The header is a template: its {{{parameters}}} are meant, so the brace-arity audit is off.

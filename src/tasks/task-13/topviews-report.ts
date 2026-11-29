@@ -26,6 +26,31 @@ export const faNum = (n: number) =>
   faDigits(String(Math.round(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/g, '٬'));
 export const faDec = (x: number, d = 1) => faDigits(x.toFixed(d)).replace('.', '٫');
 
+/**
+ * Isolate a run that starts or ends with a mathematical sign so RTL reordering cannot
+ * move the sign to the wrong end.
+ *
+ * The bug this fixes: «×۱۶۵» rendered as «۱۶۵×» and «+۱٬۲۰۰ (+۳۴٪)» put its «+» after the
+ * number. `×`, `+` and `−` are bidi class ON/ES — NEUTRAL — so in an RTL paragraph the
+ * algorithm resolves them from their surroundings rather than from the author's intent.
+ * Persian digits are AN (Arabic-Number), which runs left-to-right inside RTL text, and a
+ * neutral character at the edge of that number, with RTL on the other side, takes the
+ * paragraph direction and is drawn on the far side of the digits. The source order is
+ * already correct — this is purely a rendering fault, which is why it cannot be fixed by
+ * reordering the string and why eyeballing the wikitext does not reveal it.
+ *
+ * `<span dir=ltr>` on a table cell's content is the fix that works here: it starts a new
+ * embedding level, so sign-then-digits is laid out LTR and lands as «×۱۶۵». `<bdi>` alone
+ * only isolates the run from its neighbours and leaves the neutral still resolving to the
+ * paragraph's RTL, so the sign stays on the wrong side — the trap recorded in
+ * lessons/persian-conventions/units-persian-name-latin-symbol-bdi.md, where bdi was right
+ * because the content was Latin (L), not neutral-plus-AN.
+ *
+ * The percentage sign «٪» is left inside the isolate deliberately: it belongs to the
+ * number, and «(+۳۴٪)» reads correctly as one LTR run.
+ */
+export const ltr = (s: string) => `<span dir="ltr">${s}</span>`;
+
 export const G_MONTHS = ['ژانویه', 'فوریه', 'مارس', 'آوریل', 'مه', 'ژوئن', 'ژوئیه', 'اوت',
   'سپتامبر', 'اکتبر', 'نوامبر', 'دسامبر'];
 export const J_MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان',
@@ -316,12 +341,40 @@ function changeCell(views: number, prev: number): string {
   const d = views - prev;
   const sign = d > 0 ? '+' : d < 0 ? '−' : '';
   const pct = (Math.abs(d) / prev) * 100;
-  return `data-sort-value="${d}" | ${sign}${faNum(d)} (${sign}${pct >= 1000 ? faNum(pct) : faDec(pct)}٪)`;
+  // Both signed runs are isolated, not just the leading one: the cell is «+۱٬۲۰۰ (+۳۴٪)»,
+  // two separate numbers, and leaving either bare puts that one's sign on the wrong side.
+  return `data-sort-value="${d}" | ${ltr(`${sign}${faNum(d)}`)} (${ltr(`${sign}${pct >= 1000 ? faNum(pct) : faDec(pct)}٪`)})`;
 }
 function ratioCell(views: number, baseline: number): string {
   if (baseline <= 0) return 'data-sort-value="1000000" | تازه';
   const r = views / baseline;
-  return `data-sort-value="${r.toFixed(2)}" | ×${r >= 10 ? faNum(r) : faDec(r)}`;
+  return `data-sort-value="${r.toFixed(2)}" | ${ltr(`×${r >= 10 ? faNum(r) : faDec(r)}`)}`;
+}
+
+/**
+ * Re-wrap the signed number cells of an ALREADY SAVED day page in their LTR isolate.
+ *
+ * The bidi fix above only shapes pages the bot is about to write, and `doDay()` refuses to
+ * touch a day more than `REFRESH_DAYS` old — so without this every page already published
+ * would keep rendering «۱۶۵×» for ever, and the report would be inconsistent with itself
+ * depending on when each day happened to be created.
+ *
+ * It rewrites presentation only. It matches the two cells by their `data-sort-value`
+ * prefix, which the bot itself wrote, so it cannot touch a reason cell, a title or
+ * anything a human has added; and it is idempotent, because a cell that already contains
+ * the isolate no longer matches. Costs nothing: no search, no model, one edit per page.
+ */
+export function reformatNumberCells(text: string): { text: string; changed: number } {
+  let changed = 0;
+  // «تغییر»: «+۱٬۲۰۰ (+۳۴٫۵٪)». The sort value is the raw signed delta.
+  let out = text.replace(
+    /(data-sort-value="-?\d+" \| )([+−][۰-۹٬٫]+) \(([+−][۰-۹٬٫]+٪)\)/g,
+    (_m, head, delta, pct) => { changed++; return `${head}${ltr(delta)} (${ltr(pct)})`; });
+  // «نسبت به معمول»: «×۱۶۵». The sort value is the ratio, always with two decimals.
+  out = out.replace(
+    /(data-sort-value="[\d.]+" \| )(×[۰-۹٬٫]+)/g,
+    (_m, head, ratio) => { changed++; return `${head}${ltr(ratio)}`; });
+  return { text: out, changed };
 }
 
 export interface DayMeta { iso: string; groupTotal: number }
@@ -394,7 +447,23 @@ export const INDEX_INTRO = [
   `گزارش هر روز به‌روز می‌شود و هر روز تا ${faDigits(REFRESH_DAYS)} روز پس از تاریخش ممکن است علت‌های تازه‌تری بگیرد. روش کار در سرصفحهٔ هر روز آمده است.`,
 ].join('\n');
 
-export function renderIndexTail(days: string[], handmade: string[]): string {
+/**
+ * The index no longer carries a «واکاوی‌های دستی» SECTION.
+ *
+ * It used to list Sunfyre's hand-made pages as a run of dated links. Once the bot covers
+ * those days itself that is worse than redundant: the same date appears twice in one
+ * index, in two different formats, and a reader cannot tell which is authoritative.
+ *
+ * `handmade` is still taken, and is used for exactly one thing — a single see-also link to
+ * the most recent of those pages, so the work this report grew out of is still credited
+ * and reachable. It has to be a link to a page that EXISTS: the obvious parent title
+ * «ویکی‌پدیا:تحلیل بازدید روزانه مقالات ویکی‌پدیا فارسی» has never been created (checked
+ * ۲۹ نوامبر ۲۰۲۶), so linking it would put a red link in the index.
+ *
+ * The hand-made pages themselves are untouched. They are other editors' work, the bot has
+ * never edited them, and nothing here changes that.
+ */
+export function renderIndexTail(days: string[], handmade: string[] = []): string {
   const sorted = [...days].sort();
   const latest = sorted[sorted.length - 1];
   const out: string[] = [];
@@ -410,16 +479,14 @@ export function renderIndexTail(days: string[], handmade: string[]): string {
     out.push(`=== ${G_MONTHS[m - 1]} ${faDigits(y)} ===`,
       byMonth.get(k)!.map(d => `[[${dayTitle(d)}|${faDigits(Number(d.slice(8)))}]]`).join(' · '));
   }
-  if (handmade.length) {
-    // One line, not a list: as a bulleted list under its own heading it looked like part of
-    // this report's own run of days, and its gaps read as gaps in the report (۲۹ نوامبر ۲۰۲۶).
-    out.push('', '== واکاوی‌های دستی ==',
-      'روزهای زیر را ویرایشگران جدا از این گزارش و به‌صورت دستی ساخته‌اند و قالب و گروه‌بندی آن‌ها با روزهای بالا یکی نیست: '
-      + handmade.map(t => `[[${t}|${t.slice(HANDMADE_PREFIX.length)}]]`).join(' · '));
-  }
   out.push('', '== همچنین ببینید ==',
     '* [[ویکی‌پدیا:پربازدیدترین‌ها]]',
     '* [[ویکی‌پدیا:گزارش دیتابیس/پربازدیدترین مقالات سال]]',
+    ...(handmade.length
+      // One see-also line, pointing at a page that exists, instead of a section of dated
+      // links that duplicates this index's own day list.
+      ? [`* [[${handmade[handmade.length - 1]}|واکاوی‌های دستی ویرایشگران]] — مجموعه‌ای جدا از این گزارش، با قالبی دیگر`]
+      : []),
     '', '[[رده:گزارش‌های دیتابیس ویکی‌پدیا|واکاوی بازدید روزانه]]');
   return out.join('\n');
 }
