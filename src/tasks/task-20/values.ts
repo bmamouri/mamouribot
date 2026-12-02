@@ -56,6 +56,9 @@ export const WHITELIST: Record<string, string[]> = {
   // but a predecessor called «John Smith» can never match.
   'Infobox officeholder': ['predecessor#', 'predecessor', 'successor#', 'successor', 'primeminister#',
     'president#', 'vicepresident#', 'website', 'term_end#', 'term_end', 'profession', 'occupation'],
+  // Nutritionalvalue: only the free-text label of the four custom rows. Quantities and units are
+  // shown in Persian at display time by پودمان:ترجمه مقدار ارزش غذایی, so the bot leaves them.
+  'Nutritionalvalue': ['opt#n'],
   'جعبه اطلاعات دارو': ['routes_of_administration', 'metabolism', 'excretion', 'bioavailability',
     'protein_bound', 'onset', 'elimination_half-life', 'duration_of_action', 'legal_status',
     'dependency_liability', 'addiction_liability'],

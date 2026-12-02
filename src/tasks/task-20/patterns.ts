@@ -38,17 +38,30 @@ const TIME = new RegExp(
   String.raw`^(~|≈|<|>|≤|≥)?\s*(${NUM})(?:\s*(–|-|—|to)\s*(${NUM}))?\s*(${Object.keys(TIME_UNITS).sort((a, b) => b.length - a.length).join('|')})\.?$`, 'i');
 const MOLAR = new RegExp(String.raw`^(${NUM})\s*(?:g\s*/\s*mol(?:e)?|g\s*[·.]?\s*mol\s*[−-]\s*1)$`, 'i');
 
+/**
+ * `[https://ndb.nal.usda.gov/… Link to USDA Database entry]`: the whole value is one external
+ * link whose label is the stock English sentence the food infobox invites. The URL is kept
+ * byte for byte; only the label changes. 122 of the 232 calls of {{Nutritionalvalue}} have it.
+ */
+const USDA = /^\[(https?:\/\/[^\s\]]+)\s+(?:full\s+)?link\s+to\s+(?:full\s+)?(?:USDA|United\s+States\s+Department\s+of\s+Agriculture)(?:\s+(?:FoodData\s+Central|Nutrient))?\s+database\s+entry\s*\]$/i;
+export const USDA_LABEL = 'پیوند به پایگاه داده USDA';
+
 /** Which rule applies where. A parameter not here is never pattern-rewritten. */
-export const PATTERN_PARAMS: Record<string, Record<string, 'time' | 'molar'>> = {
+export const PATTERN_PARAMS: Record<string, Record<string, 'time' | 'molar' | 'usda'>> = {
   'جعبه اطلاعات دارو': {
     'elimination_half-life': 'time', 'duration_of_action': 'time', 'onset': 'time',
     'molecular_weight': 'molar',
   },
+  'Nutritionalvalue': { 'note': 'usda', 'Note': 'usda' },
 };
 
 /** Rewrite one whole value, or return null when it is not exactly the shape. */
-export function rewritePattern(kind: 'time' | 'molar', value: string): string | null {
+export function rewritePattern(kind: 'time' | 'molar' | 'usda', value: string): string | null {
   const v = value.trim();
+  if (kind === 'usda') {
+    const u = USDA.exec(v);
+    return u ? `[${u[1]} ${USDA_LABEL}]` : null;
+  }
   if (kind === 'time') {
     const m = TIME.exec(v);
     if (!m) return null;

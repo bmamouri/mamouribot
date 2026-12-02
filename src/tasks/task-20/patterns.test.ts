@@ -37,6 +37,22 @@ eq('a range stays', rewritePattern('molar', '12000–15000 g/mol'), null);
 eq('a label stays', rewritePattern('molar', 'base: 474.6 g/mol'), null);
 eq('bare number stays (the template already handles it)', rewritePattern('molar', '370.577'), null);
 
+console.log('== USDA link label ==');
+const NDB = 'http://ndb.nal.usda.gov/ndb/search/list?qlookup=09195&format=Full';
+eq('stock label (خرما)', rewritePattern('usda', `[${NDB} Link to USDA Database entry]`), `[${NDB} پیوند به پایگاه داده USDA]`);
+eq('lower case', rewritePattern('usda', `[${NDB} link to USDA Database entry]`), `[${NDB} پیوند به پایگاه داده USDA]`);
+eq('Full', rewritePattern('usda', `[${NDB} Full Link to USDA Database entry]`), `[${NDB} پیوند به پایگاه داده USDA]`);
+eq('Nutrient Database Entry', rewritePattern('usda', `[${NDB} Link to USDA Nutrient Database Entry]`), `[${NDB} پیوند به پایگاه داده USDA]`);
+eq('FoodData Central', rewritePattern('usda', `[${NDB} Link to USDA FoodData Central Database entry]`), `[${NDB} پیوند به پایگاه داده USDA]`);
+eq('spelled out', rewritePattern('usda', `[${NDB} Link to United States Department of Agriculture Database entry]`), `[${NDB} پیوند به پایگاه داده USDA]`);
+eq('url kept byte for byte', rewritePattern('usda', '[https://fdc.nal.usda.gov/food-details/171891/nutrients?a=1&b=2 Link to USDA Database entry]'), '[https://fdc.nal.usda.gov/food-details/171891/nutrients?a=1&b=2 پیوند به پایگاه داده USDA]');
+eq('a second sentence stays (موز)', rewritePattern('usda', `[${NDB} Link to USDA Database entry], for comparison, see [${NDB} x]`), null);
+eq('another label stays', rewritePattern('usda', `[${NDB} Nutrient report]`), null);
+eq('a different site stays', rewritePattern('usda', `[${NDB} Link to BK Database entry]`), null);
+eq('a bare URL stays', rewritePattern('usda', NDB), null);
+eq('already Persian stays', rewritePattern('usda', `[${NDB} پیوند به پایگاه داده USDA]`), null);
+eq('text before it stays', rewritePattern('usda', `Direct: [${NDB} Link to USDA Database entry]`), null);
+
 console.log('== digits ==');
 eq('faDigits', faDigits('12.5'), '۱۲٫۵');
 

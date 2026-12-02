@@ -19,6 +19,12 @@ new Persian value visible in every saved revision. The trial is reported on the 
 | navbox label | `[[اترنت\|Ethernet]]` → `[[اترنت]]` | the title of the Persian article the link already points to |
 | number + unit | `\|elimination_half-life=18 to 159 days` → `۱۸ تا ۱۵۹ روز`, `\|molecular_weight=320.04 g/mol` → `۳۲۰٫۰۴ گرم بر مول` | a fixed rule in `patterns.ts`, drug infobox only, house style of hand-written fa drug articles |
 
+| USDA link label | `[http://ndb.nal.usda.gov/… Link to USDA Database entry]` → `[… پیوند به پایگاه داده USDA]` | a fixed rule in `patterns.ts`, `note` of `Nutritionalvalue`, URL kept byte for byte (not yet in the approved scope; amend the request before it runs) |
+
+`Nutritionalvalue` (food infobox): quantities and units (`31 g` → `۳۱ گرم`) are shown in Persian at display time by
+`پودمان:ترجمه مقدار ارزش غذایی`, so the bot touches only the `opt#n` labels (dictionary rows from rev 45110142) and the
+USDA link label.
+
 A dictionary value changes only when the **whole** value of a whitelisted parameter of a
 named template equals the row's English value (case and spacing aside). Refs, comments and
 whitespace around it are kept.

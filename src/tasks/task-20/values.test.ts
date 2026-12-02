@@ -201,6 +201,31 @@ console.log('== officeholder placeholders ==');
   keep('Vacant in a parameter not on the list stays', '{{Infobox officeholder|office1=Vacant}}');
 }
 
+console.log('== food infobox (Nutritionalvalue) ==');
+{
+  const D4 = parseDictionary(table([
+    ['Nutritionalvalue', 'opt#n', 'Cholesterol', '[[کلسترول]]', 'بازبینی'],
+    ['Nutritionalvalue', 'opt#n', 'Energy from fat', 'انرژی ناشی از چربی', 'بازبینی'],
+  ]), 4);
+  const canonN = (n: string) => ({ 'Nutritional value': 'Nutritionalvalue', 'Infobox nutritional value': 'Nutritionalvalue' } as Record<string, string>)[n] ?? n;
+  const rn = (t: string) => applyPage(t, D4, canonN);
+  const NDB = 'http://ndb.nal.usda.gov/ndb/search/list?qlookup=09195&format=Full';
+  const r = rn(`{{Nutritional value\n| name = X\n| fat = 0.1 g\n| opt1n = Cholesterol\n| opt1v = 5 mg\n| note = [${NDB} Link to USDA Database entry]\n}}`);
+  eq('label, and USDA link text, nothing else', r.text,
+     `{{Nutritional value\n| name = X\n| fat = 0.1 g\n| opt1n = کلسترول\n| opt1v = 5 mg\n| note = [${NDB} پیوند به پایگاه داده USDA]\n}}`);
+  eq('recorded', r.changes.map(c => c.kind).sort(), ['pattern', 'value']);
+  eq('the redirect name resolves (الگو:Infobox nutritional value)', rn('{{Infobox nutritional value|opt2n=Energy from fat}}').text,
+     '{{Infobox nutritional value|opt2n=انرژی ناشی از چربی}}');
+  const same = (what: string, t: string) => eq(what, rn(t).text, t);
+  same('quantities are the template\'s job', '{{Nutritional value|fat=0.1 g|opt1v=Cholesterol|water=60 g}}');
+  same('opt#v is not whitelisted', '{{Nutritional value|opt1v=Cholesterol}}');
+  same('a label that is a different row stays', '{{Nutritional value|opt1n=Cholesterol free}}');
+  same('a label with a number stays', '{{Nutritional value|opt1n=[[فسفر]] 346 mg}}');
+  same('a note with a second sentence stays (موز)', `{{Nutritional value|note=[${NDB} Link to USDA Database entry]\nارزش غذایی برای قسمت‌های خوردنی میوه هستند.}}`);
+  same('a note that is a reference stays', '{{Nutritional value|note=<ref>x</ref>}}');
+  same('the same shape in another infobox stays', `{{Infobox food|note=[${NDB} Link to USDA Database entry]}}`);
+}
+
 console.log('== helpers ==');
 {
   eq('titleLabel strips a disambiguator', titleLabel('مرکوری (سیاره)'), 'مرکوری');
