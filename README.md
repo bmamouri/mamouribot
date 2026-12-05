@@ -113,17 +113,12 @@ from.
 `npm run typecheck` does not pass yet. It reports three strict-mode errors, all in the
 vendored `src/lib/notelist.ts`; `src/core.ts` is now clean.
 
-## Vendored helpers
+## Shared helpers
 
-`src/lib/` holds copies of helpers from my companion repository of fa.wikipedia scripts,
-where this repository is checked out as the `bots/` submodule. A Toolforge job clones only
-this repository, so it needs its own copies.
-
-`npm run check:vendored` (part of `npm test`) checks that every vendored file is
-byte-identical to its original whenever the parent repository is on disk. If you edit one
-side, copy the file to the other. The one intended difference is described in
-`tools/check-vendored.ts`: `gates.ts` looks for `gates.py` in its own directory, because a
-Toolforge job does not run from a repository root.
+`src/lib/` started as copies of helpers from my separate repository of fa.wikipedia
+scripts. A Toolforge job clones only this repository, so the bot owns its copies outright:
+they are maintained here and are not kept in sync with the originals. `gates.ts` looks for
+`gates.py` beside itself, or beside the bundle when deployed.
 
 ## Licence
 

@@ -223,7 +223,7 @@ Category names are compared with U+200E/U+200F removed:
 ## Running it
 
 ```sh
-npm test                 # also checks the vendored src/lib/ files against the parent repo's scripts/lib/
+npm test
 npm run typecheck
 npx tsx src/tasks/task-15/source-detect.replay.ts         # detector vs the measured sample
 npx tsx src/run.ts source-tags --limit 20                 # dry run

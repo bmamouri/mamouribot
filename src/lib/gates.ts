@@ -20,7 +20,7 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
 /**
- * Where `gates.py` is, searched in order. Three different layouts have to work and
+ * Where `gates.py` is, searched in order. Each layout below has to work, and
  * each one broke a run before this list existed:
  *
  *   1. `$BOT_GATES_PY` — an explicit override, for a layout nobody anticipated.
@@ -30,8 +30,6 @@ import { fileURLToPath } from 'url';
  *      which does not exist. The symptom is `spawnSync python3 EPIPE` from the gate,
  *      at the very end of a long run and only in the deployed artifact. The builder
  *      copies gates.py next to each bundle so this entry finds it.
- *   4. `<cwd>/scripts/lib/gates.py` — run from the root of the companion repo of
- *      one-off scripts, which is where this file came from.
  */
 function resolveScript(): string {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -40,7 +38,6 @@ function resolveScript(): string {
     process.env.BOT_GATES_PY,
     join(here, 'gates.py'),
     join(entry, 'gates.py'),
-    join(process.cwd(), 'scripts/lib/gates.py'),
   ].filter((p): p is string => Boolean(p));
   const found = candidates.find(p => existsSync(p));
   if (!found) {

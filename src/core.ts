@@ -31,11 +31,8 @@ import { isKnown, isParked, loadCheckpoint, markClean, markDeferred, markDone, s
 // variables via `toolforge envvars create`, and the tool's git repo is PUBLIC, so a
 // committed .env would leak them. Absent file = fall through to process.env.
 //
-// `../.env` is checked too, and that is not a convenience: this repository is checked
-// out as the `bots/` submodule of the companion repo, which is where the single `.env`
-// lives. Running `npx tsx src/run.ts` from inside `bots/` therefore found no credentials
-// at all, and the only workarounds are to duplicate the secrets into a second file or to
-// pass them on a command line where `ps` can read them. Neither is acceptable.
+// `../.env` is checked too, so a checkout nested inside the scripts workspace can use
+// that workspace's single `.env` instead of a second copy of the secrets.
 for (const candidate of ['.env', '../.env']) {
   if (!existsSync(candidate)) continue;
   for (const line of readFileSync(candidate, 'utf8').split('\n')) {

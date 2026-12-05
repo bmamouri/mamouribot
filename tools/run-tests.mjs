@@ -1,5 +1,5 @@
 /**
- * Runs every unit test in the repository, plus the vendored-copy drift check.
+ * Runs every unit test in the repository.
  *
  *   npm test
  *
@@ -56,12 +56,11 @@ function run(label, cmd, args) {
   if (!ok) failures.push(label);
 }
 
-run('vendored-copy drift check', 'npx', ['tsx', 'tools/check-vendored.ts']);
 for (const t of tests) run(relative(REPO, t), 'npx', ['tsx', t]);
 for (const t of pythonTests) run(relative(REPO, t), 'python3', [t]);
 
 console.log(
-  `\n${tests.length + pythonTests.length + 1} suite(s), ${failures.length} failing`,
+  `\n${tests.length + pythonTests.length} suite(s), ${failures.length} failing`,
 );
 if (failures.length) {
   console.error('failing:\n  - ' + failures.join('\n  - '));
