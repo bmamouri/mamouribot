@@ -31,6 +31,7 @@ import { stripTextFragmentTask } from './tasks/task-16/strip-text-fragment.js';
 import { portalLinksTask } from './tasks/task-18/portal-links-task.js';
 import { citeUrlsTask } from './tasks/task-19/cite-urls.js';
 import { infoboxValuesTask } from './tasks/task-20/infobox-values.js';
+import { isbnCleanupTask } from './tasks/task-22/isbn-cleanup.js';
 
 const TASKS: Record<string, BotTask> = {
   [useDmyDatesTask.id]: useDmyDatesTask,
@@ -51,6 +52,7 @@ const TASKS: Record<string, BotTask> = {
   [portalLinksTask.id]: portalLinksTask,
   [citeUrlsTask.id]: citeUrlsTask,
   [infoboxValuesTask.id]: infoboxValuesTask,
+  [isbnCleanupTask.id]: isbnCleanupTask,
 };
 
 function parseArgs(argv: string[]) {

@@ -1,0 +1,37 @@
+# وظیفهٔ ۲۲ — اصلاح شابک در یادکردها و جایگزینی «شابک نادرست» با ((…)).
+#
+# NOT APPROVED YET. Only isbn-check and isbn-dry may run before approval. The 35-edit trial
+# was made from the operator's machine with --as-me, not from here.
+#
+# Candidates: «رده:خطاهای یادکرد: شابک» (~1,850) plus the pages still using the flag. The
+# backlog is ~870 pages; after it, new invalid ISBNs arrive slowly, so weekly is enough.
+#
+# ⚠️ `toolforge jobs load` SYNCS — it deletes scheduled jobs absent from the file it is
+# given, including every other task's jobs. Use `toolforge jobs run` / `delete` per job.
+---
+- name: isbn-check
+  command: ./task-22-isbn/run.sh --check
+  image: node20
+  mem: 512Mi
+  emails: onfailure
+  filelog-stdout: logs/isbn-check.out
+  filelog-stderr: logs/isbn-check.err
+
+- name: isbn-dry
+  command: ./task-22-isbn/run.sh --limit 50
+  image: node20
+  mem: 1Gi
+  emails: onfailure
+  filelog-stdout: logs/isbn-dry.out
+  filelog-stderr: logs/isbn-dry.err
+
+# After approval: drain the backlog, then weekly. Mondays 07:40 UTC, clear of the other jobs.
+- name: isbn-weekly
+  command: ./task-22-isbn/run.sh --live --limit 500 --delay 15
+  image: node20
+  mem: 1Gi
+  schedule: "40 7 * * 1"
+  retry: 0
+  emails: onfailure
+  filelog-stdout: logs/isbn-weekly.out
+  filelog-stderr: logs/isbn-weekly.err
