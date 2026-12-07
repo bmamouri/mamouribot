@@ -1107,6 +1107,7 @@ export class Bot {
         if (p.kind === 'optout') { skipped++; console.log(`  ⊘ ${p.title} — {{nobots}}/{{bots}} (رد شد)`); }
         else if (p.kind === 'nochange') { nomatch++; console.log(`  ? ${p.title} — تغییری حاصل نشد${p.note ? ' ('+p.note+')' : ''}`); }
         else if (p.kind === 'ready') { if (diffs.length < DIFF_SAMPLES) diffs.push({ title: p.title, before: p.oldText, after: p.newText }); edited++; console.log(`  ✎ ${p.title} — آماده${p.note ? ' ('+p.note+')' : ''}`); }
+        else if (p.kind === 'regressed') { regressed++; console.log(`  ⚠ ${p.title} — رد شد (${p.detail})`); }
         else if (p.kind === 'error') console.error(`  ✗ ${p.title}: ${p.msg}`);
       }
     } else {
