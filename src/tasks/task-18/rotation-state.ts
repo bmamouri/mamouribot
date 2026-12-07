@@ -43,17 +43,22 @@ export function saveRotation(s: RotationState) {
 }
 
 /**
- * The next `count` portals to work this run, wrapping around the (freshly
- * discovered) list. Saved to disk IMMEDIATELY by the caller, before any network
- * work for those portals starts, so a crash mid-run still advances the rotation
- * rather than re-selecting the same portals forever.
+ * The portals in rotation order, starting at `pointer` and wrapping once around the list,
+ * each with its index so the caller can persist exactly where it stopped.
+ *
+ * The pointer used to jump `count` portals ahead before any work, while the `--limit` cap
+ * usually ran out inside the first one or two of them. The rest were never screened, and
+ * because the list length (180) was a multiple of the step (6), the SAME portals fell in
+ * the skipped slots on every lap: 105 of 180 portals were never visited at all. The caller
+ * now advances the pointer only past a portal whose slice it actually finished.
  */
-export function pickNext(portals: string[], pointer: number, count: number): { chosen: string[]; nextPointer: number } {
-  if (!portals.length) return { chosen: [], nextPointer: 0 };
-  const n = Math.min(count, portals.length);
+export function rotationOrder(portals: string[], pointer: number): { index: number; portal: string }[] {
+  if (!portals.length) return [];
   const start = ((pointer % portals.length) + portals.length) % portals.length;
-  const chosen = Array.from({ length: n }, (_, i) => portals[(start + i) % portals.length]);
-  return { chosen, nextPointer: (start + n) % portals.length };
+  return Array.from({ length: portals.length }, (_, i) => {
+    const index = (start + i) % portals.length;
+    return { index, portal: portals[index] };
+  });
 }
 
 /**

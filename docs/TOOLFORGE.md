@@ -182,7 +182,7 @@ A new name there is the only sign that something started reading a secret.
 | `notelist-watch` | ۶ | `*/15 * * * *` | `cd /data/project/mamouribot && BOT_STATE_DIR=/data/project/mamouribot/state node mamouribot.mjs notelist-missing --live --delay 12` |
 | `destub-watch` | ۱۰ | `*/10 * * * *` | `cd /data/project/mamouribot/task-10-destub && node ../destub-watch.mjs --live` |
 | `destub-inventory-monthly` | ۱۰ | `0 2 1 * *` | `cd /data/project/mamouribot/task-10-destub && node ../destub-inventory.mjs` |
-| `pl-full` | ۱۸ | `0 */6 * * *` | `./task-18-portal-links/run.sh --live --limit 60 --delay 15` |
+| `pl-full` | ۱۸ | `15 * * * *` | `./task-18-portal-links/run.sh --live --limit 150 --delay 5` |
 
 The ones with a `run.sh` are defined in `toolforge/task-NN-*/jobs.yaml`, except
 `cite-params-hourly`. That job and the last four rows were created by hand with

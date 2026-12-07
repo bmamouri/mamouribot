@@ -49,6 +49,13 @@ import excludedPortalsData from './data/excluded-portals.json' with { type: 'jso
 /** Portal names (without the درگاه: prefix) the operator excluded outright. */
 export const EXCLUDED_PORTAL_NAMES = new Set<string>(excludedPortalsData.names);
 
+/** Arabic ي/ك/ة and stray ZWNJ/spacing must not let an excluded portal back in under a
+ *  variant spelling: «درگاه:وقايع اتفاقيه» (Arabic yeh) is a live redirect to «وقایع اتفاقیه». */
+const normPortal = (s: string) =>
+  s.replace(/^درگاه:/, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c_\s]+/g, ' ').trim();
+const EXCLUDED_NORM = new Set([...EXCLUDED_PORTAL_NAMES].map(normPortal));
+export const isExcludedPortal = (portal: string): boolean => EXCLUDED_NORM.has(normPortal(portal));
+
 /**
  * Subcategory NAME FRAGMENTS that mean "this collects individuals by an incidental axis
  * (birth year, death year, residence, country, continent) or by maintenance status, not
@@ -146,7 +153,7 @@ async function withExactCategory(bot: Bot, names: string[]): Promise<string[]> {
  */
 export async function discoverPortals(bot: Bot): Promise<string[]> {
   const mains = await listPortalMainPages(bot);
-  const candidates = mains.filter(n => !EXCLUDED_PORTAL_NAMES.has(n));
+  const candidates = mains.filter(n => !isExcludedPortal(n));
   const withCat = await withExactCategory(bot, candidates);
   return withCat.sort((a, b) => a.localeCompare(b, 'fa'));
 }

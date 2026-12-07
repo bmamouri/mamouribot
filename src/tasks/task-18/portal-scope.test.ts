@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isContainerCategory, nameMentionsPortal } from './portal-scope.js';
+import { isContainerCategory, nameMentionsPortal, isExcludedPortal } from './portal-scope.js';
 
 test('residence-by-portal category is excluded (the آرتساخ false positive from the live trial)', () => {
   // «رده:اهالی جمهوری آرتساخ» DOES mention «آرتساخ», so nameMentionsPortal alone would
@@ -34,4 +34,14 @@ test('a genuine topical subcategory passes both filters', () => {
 test('a geographic-by-portal container is excluded', () => {
   assert.ok(isContainerCategory('فوتبال بر پایه کشور'));
   assert.ok(isContainerCategory('ایران بر پایه استان'));
+});
+
+test('the operator-excluded portals stay excluded, under variant spellings too', () => {
+  assert.ok(isExcludedPortal('وقایع اتفاقیه'));
+  assert.ok(isExcludedPortal('درگاه:وقایع اتفاقیه'));
+  assert.ok(isExcludedPortal('وقايع اتفاقيه'));          // Arabic yeh, a live redirect
+  assert.ok(isExcludedPortal('وقایع_اتفاقیه'));
+  assert.ok(isExcludedPortal('سکس‌شناسی'));
+  assert.equal(isExcludedPortal('وقایع'), false);
+  assert.equal(isExcludedPortal('شیمی'), false);
 });

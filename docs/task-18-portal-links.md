@@ -11,7 +11,9 @@ round-robins through the portal list forever rather than trying to finish in one
   `ویکی‌پدیا:سیاست ربات‌رانی/درخواست مجوز/MamouriBot/وظیفه ۱۸`, after the ۱۰۰-edit
   `--as-me` trial recorded there (۱۰۰/۱۰۰ edits saved, 0 failures, 0 manual-review, 0
   reverted; portals «اخترشناسی» and «ادبیات»).
-- Runs as MamouriBot, job `pl-full`, every 6 hours (`0 */6 * * *`), `--limit 60`.
+- Runs as MamouriBot, job `pl-full`, hourly (`15 * * * *`), `--limit 150 --delay 5`. Toolforge's
+  cron skips a start while the previous run is still going, so in practice the runs are
+  back to back.
 - Draft request: `drafts/mamouribot/brfa-وظیفه-۱۸.txt` (companion repository) — the wiki
   page is canonical now.
 
@@ -102,26 +104,30 @@ already eliminated most candidates, because it costs a metadata-only history rea
 survivor and a further two content reads only for the rare one that is actually
 revert-shaped.
 
-## The rotation (why 6 hours does not mean "survey every portal")
+## The rotation
 
-Surveying every portal's full candidate tree on every run is the slow path the operator
-flagged. Instead:
+Surveying every portal's full candidate tree on every run would be slow. Instead:
 
-- `PORTALS_PER_RUN` (default 6) portals advance per run, in a fixed alphabetical order
-  with a persisted pointer (`rotation-state.ts`) that wraps around the list. At ~150–180
-  portals in rotation, every portal gets a fresh look roughly once a day at the default
-  schedule (every 6 hours × 4 runs/day × 6 portals/run ≈ 24/day).
-- Within a chosen portal, `CANDIDATES_PER_PORTAL` (default 60) candidates are screened
-  per run, from a per-portal cursor that also wraps — so a single huge portal (e.g.
-  «ایران») cannot starve the OTHER portals chosen alongside it, and its own long tail is
-  still eventually reached rather than only ever re-screening the alphabetically-first 60.
-- The rotation pointer is saved **before** any network work for the chosen portals
-  starts, so a crash mid-run advances the rotation rather than re-selecting the same
-  portals forever.
+- Portals are worked in a fixed alphabetical order from a persisted pointer
+  (`rotation-state.ts`) that wraps around the list. A run keeps taking the next portal
+  until its `--limit` of edits is full.
+- Within a portal, `CANDIDATES_PER_PORTAL` (default 60) candidates are screened per visit,
+  from a per-portal cursor that also wraps. A huge portal (e.g. «ایران») gets one slice
+  and then yields to the next portal, so it cannot starve the rest; its tail is reached
+  on later laps.
+- The pointer moves past a portal only once its slice has been screened to the end. A
+  portal cut short by the limit stays first in line, with its cursor saved at the exact
+  candidate it stopped on, and the next run carries on from there.
 
-Both numbers are environment overrides (`PORTALS_PER_RUN`, `CANDIDATES_PER_PORTAL`), not
-constants, so the schedule can be tuned without a code change once real run times are
-measured.
+**Why it changed (۷ دسامبر ۲۰۲۶).** The first version advanced the pointer by a fixed
+`PORTALS_PER_RUN=6` before any work, but a run's 60 edits usually ran out inside the
+first one or two of those six. The rest were skipped, and because the list length (180)
+is a multiple of 6, the same portals were skipped on every lap: after three weeks 105 of
+the 180 portals had never been screened at all, which is why so many portals in
+`ویکی‌پدیا:گزارش دیتابیس/پربازدیدترین درگاه‌ها` still showed zero or single-digit
+backlinks from articles.
+
+`CANDIDATES_PER_PORTAL` is an environment override, not a constant.
 
 ## Idempotency — why this task ignores core.ts's checkpoint
 
@@ -202,9 +208,9 @@ done-stores) is `~/state/task-18/`, so a restart carries on the rotation where i
 - No accumulating report page yet (`report()` only logs locally, plus each portal's own
   done-store). Add a wiki-facing audit trail if a reviewer asks for one beyond the
   per-portal done-stores.
-- The production schedule (`0 */6 * * *`, `PORTALS_PER_RUN=6`,
-  `CANDIDATES_PER_PORTAL=60`) matches the request page; revisit once real run times on
-  Toolforge are measured.
+- The write gap floor is 5s (`--delay 5`, as `cite-params-hourly`). The pacer multiplies it
+  by the number of live MamouriBot runs (`PACING.md`). At the old 15s floor that meant
+  70-100s between edits while the long daily jobs ran, which is what made the task slow.
 
 ## Code
 
@@ -216,6 +222,6 @@ done-stores) is `~/state/task-18/`, so a restart carries on the rotation where i
 | `src/tasks/task-18/rotation-state.ts` | the round-robin pointer and per-portal cursor, persisted |
 | `src/tasks/task-18/portal-done-store.ts` | per-portal done/rejected record |
 | `src/tasks/task-18/portal-links.ts` | the pure add/refuse decision, and the edit summary |
-| `src/tasks/task-18/data/excluded-portals.json` | the two portals excluded by operator instruction |
+| `src/tasks/task-18/data/excluded-portals.json` | the two portals excluded by operator instruction (matched through `isExcludedPortal()`, which also catches Arabic-letter and underscore spellings) |
 | `src/lib/portal-bar.ts` | vendored from `scripts/lib/portal-bar.ts` — the actual insertion logic |
 | `toolforge/task-18-portal-links/` | `run.sh`, `jobs.yaml` |

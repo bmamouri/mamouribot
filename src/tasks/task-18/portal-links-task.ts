@@ -10,8 +10,8 @@
  * ------------------
  *   1. discoverPortals()     — every درگاه with an exact-name subject category, minus
  *                               the two excluded portals, freshly re-derived every run.
- *   2. pickNext()             — advance the rotation pointer by `PORTALS_PER_RUN` portals.
- *   3. per chosen portal:
+ *   2. rotationOrder()        — walk portals from the saved pointer until `--limit` is full.
+ *   3. per portal:
  *        portalCandidates()  — depth ≤1 category walk (portal-scope.ts)
  *        screen each candidate CHEAPLY first (missing/redirect/dab/already/rejected),
  *        then the revert guard (revert-guard.ts) ONLY for what survives the cheap screen
@@ -29,18 +29,12 @@
  * own per-portal done-store (portal-done-store.ts) carries the real idempotency.
  */
 import type { Bot, BotTask } from '../../core.js';
-import { discoverPortals, portalCandidates, type PortalCandidate } from './portal-scope.js';
+import { discoverPortals, portalCandidates, isExcludedPortal, type PortalCandidate } from './portal-scope.js';
 import { portalWasRevertedHere } from './revert-guard.js';
-import { loadRotation, saveRotation, pickNext, sliceFromCursor } from './rotation-state.js';
+import { loadRotation, saveRotation, rotationOrder, sliceFromCursor } from './rotation-state.js';
 import { loadDone, saveDone, isHumanRejected, type DoneRecord } from './portal-done-store.js';
 import { addPortalLink, summaryFor } from './portal-links.js';
 import { hasPortal } from '../../lib/portal-bar.js';
-
-/** How many portals to advance the rotation by, per run. A full pass over a category
- *  this depth is cheap; the slow part the operator flagged (surveying EVERY portal's
- *  full tree every 6 hours) is avoided by never walking more than this many portals'
- *  trees in one run. */
-export const PORTALS_PER_RUN = Number(process.env.PORTALS_PER_RUN ?? 6);
 
 /** Candidates screened per portal per run, so one huge portal (e.g. «ایران») cannot
  *  starve the rotation of the OTHER portals chosen alongside it this run. */
@@ -96,37 +90,41 @@ async function getTargets(bot: Bot): Promise<string[]> {
   }
 
   const rotation = loadRotation();
-  const { chosen, nextPointer } = pickNext(portals, rotation.pointer, PORTALS_PER_RUN);
-  // Advance and SAVE the pointer immediately, before any network work for the chosen
-  // portals — a crash mid-run must not re-select the same portals forever (rotation-state.ts).
-  rotation.pointer = nextPointer;
-  saveRotation(rotation);
-  console.log(`چرخه: ${chosen.length} درگاه از ${portals.length} (نشانگر بعدی: ${nextPointer})`);
-  console.log(`  ${chosen.join('، ')}`);
-
   const limit = bot.opts.limit || 20;
   const keep: string[] = [];
+  const visited: string[] = [];
 
-  for (const portal of chosen) {
+  // Walk portals from the pointer until the run's --limit is full or one whole lap is
+  // done. The pointer moves past a portal only once its slice has been screened to the
+  // end; a portal cut short by the limit stays first in line, with its cursor saved at
+  // the exact candidate it stopped on (rotation-state.ts explains the bug this replaces).
+  for (const { index, portal } of rotationOrder(portals, rotation.pointer)) {
     if (keep.length >= limit) break;
+    if (isExcludedPortal(portal)) continue;
+    visited.push(portal);
 
     const candidates: PortalCandidate[] = await portalCandidates(bot, portal);
-    if (!candidates.length) { console.log(`  ${portal}: ۰ نامزد`); continue; }
+    if (!candidates.length) {
+      console.log(`  ${portal}: ۰ نامزد`);
+      rotation.pointer = (index + 1) % portals.length;
+      saveRotation(rotation);
+      continue;
+    }
 
     const cursors = rotation.cursors;
-    const { slice, nextCursor } = sliceFromCursor(candidates, cursors[portal] ?? 0, CANDIDATES_PER_PORTAL);
-    cursors[portal] = nextCursor;
-    saveRotation(rotation);
+    const start = ((cursors[portal] ?? 0) % candidates.length + candidates.length) % candidates.length;
+    const { slice, nextCursor } = sliceFromCursor(candidates, start, CANDIDATES_PER_PORTAL);
 
     const aliases = await portalAliases(bot, portal);
     aliasesFor.set(portal, aliases);
     const done = loadDone(portal);
     doneStores.set(portal, done);
 
-    let added = 0, screened = 0;
+    let added = 0, screened = 0, consumed = 0;
     for (const c of slice) {
       if (keep.length >= limit) break;
-      if (decidedPortal.has(c.title)) continue; // another chosen portal already claimed this title this run
+      consumed++;
+      if (decidedPortal.has(c.title)) continue; // another portal already claimed this title this run
 
       const screen = await cheapScreen(bot, c.title, portal, aliases, done);
       if ('status' in screen) {
@@ -149,9 +147,19 @@ async function getTargets(bot: Bot): Promise<string[]> {
       keep.push(c.title);
       added++;
     }
-    console.log(`  ${portal}: ${added} نامزد از ${slice.length} بررسی‌شده (ردشده: ${screened})`);
+
+    if (consumed === slice.length) {
+      cursors[portal] = nextCursor;
+      rotation.pointer = (index + 1) % portals.length;
+    } else {
+      cursors[portal] = (start + consumed) % candidates.length;
+      rotation.pointer = index;
+    }
+    saveRotation(rotation);
+    console.log(`  ${portal}: ${added} نامزد از ${consumed} بررسی‌شده (ردشده: ${screened})`);
   }
 
+  console.log(`چرخه: ${visited.length} درگاه از ${portals.length} (نشانگر بعدی: ${rotation.pointer})`);
   return keep;
 }
 
@@ -181,6 +189,7 @@ export const portalLinksTask: BotTask = {
   transform(text: string, title: string) {
     const portal = decidedPortal.get(title);
     if (!portal) return { text, changed: false, note: 'بدون تصمیم (در این اجرا بررسی نشد)' };
+    if (isExcludedPortal(portal)) return { text, changed: false, note: 'درگاه کنارگذاشته‌شده' };
     const aliases = aliasesFor.get(portal) ?? [];
     const d = addPortalLink(text, portal, aliases);
     return { text: d.text, changed: d.changed, note: d.note };

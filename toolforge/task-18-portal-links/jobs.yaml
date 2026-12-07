@@ -56,16 +56,17 @@
   filelog-stdout: logs/pl-first.out
   filelog-stderr: logs/pl-first.err
 
-# Step 4 — the approved production job. Every 6 hours, as the request page says, with the
-# defaults PORTALS_PER_RUN=6 / CANDIDATES_PER_PORTAL=60 from portal-links-task.ts — a full
-# survey of the ~180-portal rotation every ~day (6h × 4 runs/day × 6 portals/run ≈
-# 24/day). `--limit` caps candidates added per run, not portals scanned; left generous
-# since the rotation itself already bounds the work per run.
+# Step 4 — the approved production job. Hourly with --limit 150. Toolforge's cron has
+# concurrencyPolicy Forbid, so a start that falls while the previous run is still writing is
+# skipped: in practice the runs go back to back. The 5s floor (as cite-params-hourly) is
+# multiplied by the number of live MamouriBot runs, so it is ~20-30s while the daily jobs run.
+# Each run walks portals from the saved pointer until its limit is full (rotation-state.ts).
+# The process itself stays under 100Mi; 512Mi leaves the tool's 8Gi quota for the rest.
 - name: pl-full
-  command: ./task-18-portal-links/run.sh --live --limit 60 --delay 15
+  command: ./task-18-portal-links/run.sh --live --limit 150 --delay 5
   image: node20
-  mem: 1Gi
-  schedule: "0 */6 * * *"
+  mem: 512Mi
+  schedule: "15 * * * *"
   retry: 0
   emails: onfailure
   filelog-stdout: logs/pl-full.out
