@@ -69,14 +69,33 @@ export interface RevertFinding {
   detail?: string;
 }
 
-async function revisionContent(bot: Bot, revid: number): Promise<string | null> {
-  const r = await bot.apiGet({
-    action: 'query', revids: String(revid), prop: 'revisions',
-    rvprop: 'content', rvslots: 'main',
-  });
-  const pg = r.query?.pages?.[0];
-  if (!pg || pg.missing || !pg.revisions?.length) return null;
-  return pg.revisions[0].slots?.main?.content ?? null;
+/**
+ * Content of many revisions in as few requests as the API allows (50 revids per request,
+ * following `continue` when the response-size cap cuts a batch short). Reading them one
+ * by one cost two sequential requests per revert-shaped revision, and a busy article has
+ * 20+ of those in its last 100 edits: one portal with such articles took over half an hour.
+ */
+async function revisionContents(bot: Bot, revids: number[]): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  const ids = [...new Set(revids)];
+  for (let i = 0; i < ids.length; i += 50) {
+    let cont: Record<string, string> = {};
+    for (;;) {
+      const r = await bot.apiGet({
+        action: 'query', revids: ids.slice(i, i + 50).join('|'), prop: 'revisions',
+        rvprop: 'ids|content', rvslots: 'main', ...cont,
+      });
+      for (const pg of r.query?.pages ?? []) {
+        for (const rv of pg.revisions ?? []) {
+          const c = rv.slots?.main?.content;
+          if (typeof c === 'string') out.set(rv.revid, c);
+        }
+      }
+      if (!r.continue) break;
+      cont = r.continue;
+    }
+  }
+  return out;
 }
 
 /**
@@ -99,12 +118,10 @@ export async function portalWasRevertedHere(
   const candidates = revs.filter(looksLikeRevertAction).filter(rev => rev.parentid);
   if (!candidates.length) return { blocked: false };
 
+  const contents = await revisionContents(bot, candidates.flatMap(rev => [rev.revid, rev.parentid!]));
   for (const rev of candidates) {
-    const [after, before] = await Promise.all([
-      revisionContent(bot, rev.revid),
-      revisionContent(bot, rev.parentid!),
-    ]);
-    if (before === null || after === null) continue;
+    const after = contents.get(rev.revid), before = contents.get(rev.parentid!);
+    if (before === undefined || after === undefined) continue;
     if (hasPortal(before, portal, aliases) && !hasPortal(after, portal, aliases)) {
       return {
         blocked: true, revid: rev.revid, timestamp: rev.timestamp, user: rev.user,
