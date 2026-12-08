@@ -1,7 +1,6 @@
 #!/bin/bash
 # Toolforge tool: mamouribot   (the only tool; see docs/TOOLFORGE.md)
 # وظیفهٔ ۲۲ — اصلاح شابک در یادکردها و جایگزینی «شابک نادرست» با ((…)).
-# NOT APPROVED YET. Do not schedule anything below until the request is approved.
 #
 # `node ../mamouribot.mjs` resolves against THIS directory, i.e. the tool home: the bundle
 # is shared by every task and is not copied in here. See

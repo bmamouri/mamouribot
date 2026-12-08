@@ -1,7 +1,8 @@
 # وظیفهٔ ۲۲ — اصلاح شابک در یادکردها و جایگزینی «شابک نادرست» با ((…)).
 #
-# NOT APPROVED YET. Only isbn-check and isbn-dry may run before approval. The 35-edit trial
-# was made from the operator's machine with --as-me, not from here.
+# Approved ۸ دسامبر ۲۰۲۶ (Huji, on condition that ISMNs are left; met in 9da77ff). The 35-edit
+# trial was made from the operator's machine with --as-me. Deployed ۸ دسامبر ۲۰۲۶: isbn-first
+# (30 edits), then isbn-backlog for the rest, then isbn-weekly.
 #
 # Candidates: «رده:خطاهای یادکرد: شابک» (~1,850) plus the pages still using the flag. The
 # backlog is ~870 pages; after it, new invalid ISBNs arrive slowly, so weekly is enough.
@@ -25,7 +26,25 @@
   filelog-stdout: logs/isbn-dry.out
   filelog-stderr: logs/isbn-dry.err
 
-# After approval: drain the backlog, then weekly. Mondays 07:40 UTC, clear of the other jobs.
+- name: isbn-first
+  command: ./task-22-isbn/run.sh --live --limit 30 --delay 15
+  image: node20
+  mem: 1Gi
+  retry: 0
+  emails: onfailure
+  filelog-stdout: logs/isbn-first.out
+  filelog-stderr: logs/isbn-first.err
+
+- name: isbn-backlog
+  command: ./task-22-isbn/run.sh --live --limit 1000 --delay 15
+  image: node20
+  mem: 1Gi
+  retry: 0
+  emails: onfailure
+  filelog-stdout: logs/isbn-backlog.out
+  filelog-stderr: logs/isbn-backlog.err
+
+# Drain the backlog, then weekly. Mondays 07:40 UTC, clear of the other jobs.
 - name: isbn-weekly
   command: ./task-22-isbn/run.sh --live --limit 500 --delay 15
   image: node20

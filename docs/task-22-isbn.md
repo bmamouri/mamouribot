@@ -22,7 +22,11 @@ the flag. Task 3's notes left it out of scope for exactly that reason.
   ISBN of its own that a person should look up. The move was dropped; those values are left
   as they are and listed in a section of their own on the report (46 rows, 40 articles).
   The trial had already moved ISMNs on five pages; those were left in place.
-- Not deployed. Job files in `toolforge/task-22-isbn/` are ready for after approval.
+- The trial's five ISMN moves were kept: they are correct, and Huji did not ask for them back.
+- Deployed ۸ دسامبر ۲۰۲۶ on Huji's conditional approval. `isbn-first`: 30 edits as MamouriBot
+  (revisions 45157859–45158092), none reverted; every page left «رده:خطاهای یادکرد: شابک»
+  and gained no other citation error. `isbn-backlog` then took the remaining 763 pages;
+  `isbn-weekly` runs Mondays 07:40 UTC.
 
 ## How the module handles a wrong ISBN
 

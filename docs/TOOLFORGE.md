@@ -183,6 +183,7 @@ A new name there is the only sign that something started reading a secret.
 | `destub-watch` | ۱۰ | `*/10 * * * *` | `cd /data/project/mamouribot/task-10-destub && node ../destub-watch.mjs --live` |
 | `destub-inventory-monthly` | ۱۰ | `0 2 1 * *` | `cd /data/project/mamouribot/task-10-destub && node ../destub-inventory.mjs` |
 | `pl-full` | ۱۸ | `15 * * * *` | `./task-18-portal-links/run.sh --live --limit 150 --delay 5` |
+| `isbn-weekly` | ۲۲ | `40 7 * * 1` | `./task-22-isbn/run.sh --live --limit 500 --delay 15` |
 
 The ones with a `run.sh` are defined in `toolforge/task-NN-*/jobs.yaml`, except
 `cite-params-hourly`. That job and the last four rows were created by hand with
@@ -210,6 +211,7 @@ These have no schedule. They are the check, dry-run and trial steps for each tas
 | ۱۶ | `tf-check`, `tf-dry`, `tf-first` |
 | ۱۸ | `pl-check`, `pl-dry`, `pl-trial` (historical `--as-me` run), `pl-first` |
 | ۲۰ | `t20-census`, `t20-nav-census`, `t20-attested`, `t20-check`, `t20-dry`, `t20-first` |
+| ۲۲ | `isbn-check`, `isbn-dry`, `isbn-first`, `isbn-backlog` |
 
 `--check` tests the credentials, the bot flag and the stop page, and makes no edits. A run
 without `--live` is a dry run.
