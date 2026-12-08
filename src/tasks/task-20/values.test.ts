@@ -6,7 +6,7 @@
  * Most of these say "this exact input must not change". The fixtures come from the census
  * of the ۱ نوامبر ۲۰۲۶ dump and from the two ecoregion articles that started the task.
  */
-import { applyPage, core, titleLabel } from './values.js';
+import { applyPage, core, titleLabel, shownText } from './values.js';
 import { parseDictionary, normValue, paramFamily, lookup, DictionaryError } from './dictionary.js';
 
 let pass = 0;
@@ -228,6 +228,9 @@ console.log('== food infobox (Nutritionalvalue) ==');
 
 console.log('== helpers ==');
 {
+  eq('shownText: external link shows its label', shownText('[http://ndb.nal.usda.gov/x?a=1&b=2 پیوند به پایگاه داده USDA]'), 'پیوند به پایگاه داده USDA');
+  eq('shownText: piped link shows its label', shownText('[[کلیه|کلیوی]]'), 'کلیوی');
+  eq('shownText: plain text is unchanged', shownText('هافبک'), 'هافبک');
   eq('titleLabel strips a disambiguator', titleLabel('مرکوری (سیاره)'), 'مرکوری');
   eq('titleLabel keeps inner parentheses', titleLabel('الف (ب) ج'), 'الف (ب) ج');
   eq('core keeps refs out', core('Vulnerable<ref>x</ref>\n')?.body, 'Vulnerable');

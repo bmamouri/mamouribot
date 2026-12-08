@@ -18,7 +18,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname } from 'path';
 import type { Bot, BotTask } from '../../core.js';
-import { applyPage, navboxLabelTargets, type Change } from './values.js';
+import { applyPage, navboxLabelTargets, shownText, type Change } from './values.js';
 import { loadPinnedDictionary, normTemplate, type Dictionary } from './dictionary.js';
 import { gateDiff } from '../task-12/rewrite.js';
 
@@ -209,7 +209,7 @@ export const infoboxValuesTask: BotTask = {
       .replace(/&nbsp;|&#160;/g, ' ').replace(/\s+/g, ' ');
     const shown = plain(after);
     const missing = (CHANGES.get(title) ?? [])
-      .map(c => c.to.replace(/\[\[[^\]|]*\|([^\]]*)\]\]/g, '$1').replace(/\[\[([^\]]*)\]\]/g, '$1').trim())
+      .map(c => shownText(c.to))
       .filter(v => !shown.includes(v));
     if (missing.length) {
       REFUSED.set(title, `نمایش داده نمی‌شود: ${missing.join('، ')}`);

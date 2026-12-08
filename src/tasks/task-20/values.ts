@@ -145,6 +145,9 @@ export function core(value: string): { lead: string; body: string; tail: string 
 /** `[[a|b]]` → `b`, `[[a]]` → `a`. */
 export const delink = (s: string) => s.replace(/\[\[[^\]|]*\|([^\]]*)\]\]/g, '$1').replace(/\[\[([^\]]*)\]\]/g, '$1');
 
+/** What a reader sees of a new value: internal links and `[url label]` reduced to their label. */
+export const shownText = (s: string) => delink(s).replace(/\[(?:https?:)?\/\/[^\s\]]+\s+([^\]]+)\]/g, '$1').trim();
+
 /**
  * A value that is exactly one article link with an English label, refs and comments aside:
  * returns the label as `body` (what the dictionary is keyed on). Anything else is null.
