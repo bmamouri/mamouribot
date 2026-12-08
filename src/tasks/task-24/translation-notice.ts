@@ -108,6 +108,14 @@ export const translationNoticeTask: BotTask = {
   async getTargets(bot: Bot): Promise<string[]> {
     plans.clear(); skipped.length = 0;
 
+    // Log in BEFORE enumerating. runTask() calls getTargets() before its first write, so
+    // on a live run these reads would otherwise go out anonymously: 200 req/min shared
+    // across this machine's IP, against 2,000/min for a logged-in account. This task reads
+    // two pages per candidate (article + talk), so a 25-page trial alone hit HTTP 429
+    // inside contents() before a single edit. login() also raises the read limiter from
+    // anon to auth (core.ts), and is a no-op in a dry run.
+    if (!bot.opts.dryRun) await bot.login();
+
     const envTitles = process.env.TARGET_TITLES?.split('|').map(s => s.trim()).filter(Boolean);
     // Each candidate costs 2 reads (article + talk); over-fetch so the limit is met
     // after the bullet-shape and already-attributed filters drop ~30%.
@@ -120,10 +128,11 @@ export const translationNoticeTask: BotTask = {
     for (let i = 0; i < articles.length; i += 50) {
       if (bot.opts.limit && targets.length >= bot.opts.limit) break;
       const batch = articles.slice(i, i + 50);
-      const [arts, talks] = await Promise.all([
-        contents(bot, batch),
-        contents(bot, batch.map(talkOf)),
-      ]);
+      // Serial, not Promise.all: the limiter bounds in-flight GETs, and firing the
+      // article and talk batches together just doubles the burst it has to absorb for
+      // no gain — enumeration is not the slow part of a run that pauses between writes.
+      const arts = await contents(bot, batch);
+      const talks = await contents(bot, batch.map(talkOf));
       for (const a of batch) {
         const text = arts.get(a);
         if (text == null) { skipped.push({ article: a, why: 'مقاله خوانده نشد' }); continue; }
