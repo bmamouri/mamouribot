@@ -1,0 +1,53 @@
+# وظیفهٔ ۲۴ — افزودن یادداشت «صفحه ترجمه‌شده» به صفحهٔ بحث مقاله‌های ترجمه‌شده.
+#
+# ⚠️ NOT APPROVED YET. «وظیفه ۲۴» does not exist on the wiki; the request has not been
+# filed. Do not load the --live jobs below until it is approved — run the trial from the
+# operator's machine with --as-me, like وظیفهٔ ۲۲.
+#
+# Candidates: «رده:مقاله‌های دارای الگوی یادکرد-ویکی» — ~505,000 articles, 45% of fa.wikipedia,
+# of which ~74% are the bullet shape this task stamps. It only ever creates or prepends to a
+# TALK page; no article is edited.
+#
+# SCALE. ~370,000 talk pages to create. At 15s between edits that is ~64 days of continuous
+# running, so this is a standing daily job with a per-run cap, not a backlog drain. The
+# category keeps gaining members, so the job stays scheduled after the backlog clears.
+#
+# ⚠️ `toolforge jobs load` SYNCS — it deletes scheduled jobs absent from the file it is
+# given, including every other task's jobs. Use `toolforge jobs run` / `delete` per job.
+---
+- name: translation-notice-check
+  command: ./task-24-translation-notice/run.sh --check
+  image: node20
+  mem: 512Mi
+  emails: onfailure
+  filelog-stdout: logs/translation-notice-check.out
+  filelog-stderr: logs/translation-notice-check.err
+
+- name: translation-notice-dry
+  command: ./task-24-translation-notice/run.sh --limit 50
+  image: node20
+  mem: 1Gi
+  emails: onfailure
+  filelog-stdout: logs/translation-notice-dry.out
+  filelog-stderr: logs/translation-notice-dry.err
+
+# The approved trial size. Run once, by hand, and report it in the request.
+- name: translation-notice-trial
+  command: ./task-24-translation-notice/run.sh --live --limit 25 --delay 30
+  image: node20
+  mem: 1Gi
+  retry: 0
+  emails: onfailure
+  filelog-stdout: logs/translation-notice-trial.out
+  filelog-stderr: logs/translation-notice-trial.err
+
+# After approval: daily, capped. 04:20 UTC, clear of the other tasks' jobs.
+- name: translation-notice-daily
+  command: ./task-24-translation-notice/run.sh --live --limit 4000 --delay 15
+  image: node20
+  mem: 2Gi
+  schedule: "20 4 * * *"
+  retry: 0
+  emails: onfailure
+  filelog-stdout: logs/translation-notice-daily.out
+  filelog-stderr: logs/translation-notice-daily.err
