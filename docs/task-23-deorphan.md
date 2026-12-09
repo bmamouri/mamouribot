@@ -4,8 +4,60 @@ Find articles that no other article links to, and add a link to them from anothe
 only when two separate pieces of evidence agree that the link is right. Anything less certain
 goes on a review page for a person to decide. The bot never guesses.
 
-**Status: design only.** No code yet, nothing filed. The number ۲۳ is confirmed (۹ دسامبر
-۲۰۲۶); `وظیفه ۲۳` does not exist on the wiki yet. Every live run before approval uses `--as-me`.
+**Status: code written, dry runs only.** Nothing filed, no live edit. The number ۲۳ is
+confirmed (۹ دسامبر ۲۰۲۶); `وظیفه ۲۳` does not exist on the wiki yet. Every live run before
+approval uses `--as-me`. The Toolforge jobs in `toolforge/task-23-deorphan/` are not loaded.
+
+## Running
+
+```sh
+npx tsx src/tasks/task-23/wikitext.test.ts && npx tsx src/tasks/task-23/deorphan.test.ts
+
+# dry run: reads only; the replica over ssh (ssh-add the Toolforge key first)
+DEORPHAN_SEED=1209 DEORPHAN_QUOTA='en=8,red=8,tag=8' npx tsx src/run.ts deorphan
+
+# the trial, under my account, one sample per kind
+DEORPHAN_SEED=<n> DEORPHAN_QUOTA='en=20,red=20,navbox=25,tag=20,mention=15' \
+  npx tsx src/run.ts deorphan --live --as-me
+```
+
+| variable | effect |
+|---|---|
+| `DEORPHAN_QUOTA` | edits per kind (`en`, `red`, `navbox`, `tag`, `mention`); a kind left out is skipped. Unset: `--limit` split four ways, approved answers first |
+| `DEORPHAN_SEED` | the sampling seed, printed every run, so a trial sample can be reproduced |
+| `DEORPHAN_PROPOSE` | new rows for the review page (default 50; 0 with a quota) |
+| `DEORPHAN_PUBLISH_REVIEW=1` | under `--as-me`, publish the review page instead of writing it to a file |
+| `DEORPHAN_CACHE_HOURS` | how long the replica's orphan list is reused (default 20) |
+| `NAVBOX_MAX_RED`, `DEORPHAN_NAVBOX_PER_BOX` | navbox limits (10 red links; 100 members per box per run) |
+
+Code: `normalise.ts` (R1's rule), `wikitext.ts` (every edit, pure), `data.ts` (replica
+queries), `live.ts` (API reads), `review.ts` (the review queue), `deorphan.ts` (the task).
+
+## What the dry runs changed (۹ دسامبر ۲۰۲۶)
+
+Five dry runs, reads only. Every target in the diffs was checked against the article's first
+line; all were the right subject. What they taught, each now in the code with a test:
+
+- **Navbox red links.** The first navbox run would have put seven red links on each of 15
+  footballers (one squad box). The pre-save check caught all 15, and the navbox filter now
+  refuses a box with more than 10 red links or more than a third red. Measured on 203
+  candidate boxes, the median is 73% red; these are mostly bulk-imported shells, which is
+  probably why nobody uses them. So the navbox part is **far smaller than the 9,757-article
+  upper bound**: in a 30-edit sample, two boxes qualified
+  («بال‌ها، باله‌ها و اندام‌ها» and a 1989 German women's squad).
+- **"Unused" was too strict.** 63 of the 69 "used" boxes are used in exactly one article,
+  usually the orphan itself. A box is now a candidate when it is used in fewer than half the
+  articles it lists.
+- **Tag at the top of the page.** Removing `{{یتیم}}` from the first line left a blank first
+  line («کیم کیمون»); the publish gate refused it. Fixed, with tests.
+- **Review rows.** A name inside the source's own title is the source's subject
+  («بوتزاریس» in «مارکوس بوتزاریس» is the man, not the metro station), and half of a
+  hyphenated name is not a mention («وینترفلد» in «آپنبورگ-وینترفلد»). Both are now refused.
+  Rows show only the sentence or table cell. Of the 40 rows proposed in the last dry run,
+  by my reading about 30 are clearly right, which is why this part stays behind a reviewer.
+- **R1 and renames.** Where the red link has a ZWNJ the orphan's title lacks
+  («مردم‌شناسی …» → «مردم شناسی …»), the link is still fixed, and the possible rename goes
+  on the report for a person.
 
 ## Scope, as decided ۹ دسامبر ۲۰۲۶
 
@@ -295,16 +347,15 @@ Plus the part 4 review page.
 - R2 (a red link that matches only after removing a space), W (Wikidata parent), and any
   search-result match: measured too unreliable above.
 
-## Files (to be written)
+## Files
 
 ```
-src/tasks/task-23/orphans.sql      the replica query
-src/tasks/task-23/deorphan.ts      the BotTask
-src/tasks/task-23/signals.ts       A, R1, T finders (pure)
-src/tasks/task-23/normalise.ts     the R1 normal form
-src/tasks/task-23/navbox.ts        T: where the navbox line goes, the en check
-src/tasks/task-23/orphan-tag.ts    finding and removing {{یتیم}} and its redirects
-src/tasks/task-23/review-page.ts   part 4: building the page, reading بله/نه (cf. task-19)
-src/tasks/task-23/*.test.ts        edges: label kept, dab refused, R2 refused, heading/ref/quote untouched
-toolforge/task-23-deorphan/        run.sh + jobs.yaml
+src/tasks/task-23/normalise.ts       R1's normal form
+src/tasks/task-23/wikitext.ts        every edit, pure: retarget, navbox, tag, mention, skeleton
+src/tasks/task-23/data.ts            replica queries (orphans, A pairs, R1 red links, navboxes, en backlinks)
+src/tasks/task-23/live.ts            API reads: page info, counting links, hatnotes, renders, en checks
+src/tasks/task-23/review.ts          part 4: the review page and its store
+src/tasks/task-23/deorphan.ts        the BotTask
+src/tasks/task-23/*.test.ts          offline tests
+toolforge/task-23-deorphan/          run.sh + jobs.yaml (not loaded)
 ```

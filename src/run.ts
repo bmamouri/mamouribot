@@ -32,6 +32,7 @@ import { portalLinksTask } from './tasks/task-18/portal-links-task.js';
 import { citeUrlsTask } from './tasks/task-19/cite-urls.js';
 import { infoboxValuesTask } from './tasks/task-20/infobox-values.js';
 import { isbnCleanupTask } from './tasks/task-22/isbn-cleanup.js';
+import { deorphanTask } from './tasks/task-23/deorphan.js';
 import { translationNoticeTask } from './tasks/task-24/translation-notice.js';
 
 const TASKS: Record<string, BotTask> = {
@@ -54,6 +55,7 @@ const TASKS: Record<string, BotTask> = {
   [citeUrlsTask.id]: citeUrlsTask,
   [infoboxValuesTask.id]: infoboxValuesTask,
   [isbnCleanupTask.id]: isbnCleanupTask,
+  [deorphanTask.id]: deorphanTask,
   [translationNoticeTask.id]: translationNoticeTask,
 };
 

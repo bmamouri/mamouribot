@@ -1,0 +1,50 @@
+# وظیفهٔ ۲۳ — پیوند دادن به مقاله‌های یتیم.
+#
+# NOT APPROVED. Do not load until the request is approved. The trial is run from the
+# operator's machine with --as-me (docs/task-23-deorphan.md, «Trial plan»).
+#
+# Weekly, at most 200 edits, as the request says. Thursdays 05:50 UTC: clear of every
+# other job's slot (checked against all jobs.yaml on ۹ دسامبر ۲۰۲۶).
+#
+# The review page is read every day, so an editor's «بله» is acted on the next morning
+# rather than up to a week later; that job writes nothing else.
+#
+# ⚠️ `toolforge jobs load` SYNCS — it deletes scheduled jobs absent from the file it is
+# given, including every other task's jobs. Use `toolforge jobs run` / `delete` per job.
+---
+- name: deorphan-check
+  command: ./task-23-deorphan/run.sh --check
+  image: node20
+  mem: 512Mi
+  emails: onfailure
+  filelog-stdout: logs/deorphan-check.out
+  filelog-stderr: logs/deorphan-check.err
+
+- name: deorphan-dry
+  command: ./task-23-deorphan/run.sh --limit 50
+  image: node20
+  mem: 1Gi
+  emails: onfailure
+  filelog-stdout: logs/deorphan-dry.out
+  filelog-stderr: logs/deorphan-dry.err
+
+- name: deorphan-weekly
+  command: ./task-23-deorphan/run.sh --live --limit 200 --delay 15
+  image: node20
+  mem: 1Gi
+  schedule: "50 5 * * 4"
+  retry: 0
+  emails: onfailure
+  filelog-stdout: logs/deorphan-weekly.out
+  filelog-stderr: logs/deorphan-weekly.err
+
+# Applies reviewers' «بله» answers only (no new proposals, no other kind of edit).
+- name: deorphan-answers
+  command: env DEORPHAN_QUOTA=mention=50 DEORPHAN_PROPOSE=0 ./task-23-deorphan/run.sh --live --delay 15
+  image: node20
+  mem: 512Mi
+  schedule: "25 8 * * *"
+  retry: 0
+  emails: onfailure
+  filelog-stdout: logs/deorphan-answers.out
+  filelog-stderr: logs/deorphan-answers.err
