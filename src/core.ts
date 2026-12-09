@@ -20,6 +20,7 @@
  * transform(). Add new cleanup tasks under src/tasks/ without touching
  * this core.
  */
+import * as watchdog from './watchdog.js';
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
 import { Pacer, RunRegistry } from './pacing.js';
 import { brfaPage, fitsSummaryLimit, withBrfaLink } from './brfa.js';
@@ -306,6 +307,9 @@ export class ReadLimiter {
     this.inFlight++;
   }
 
+  /** For the stall watchdog. */
+  describe() { return `${this.inFlight}/${this.concurrency} در جریان، ${this.waiting.length} منتظر، فاصله ${this.gapMs}ms، ${this.runs} اجرای هم‌زمان`; }
+
   release() {
     if (this.waiting.length) { this.waiting.shift()!(); return; }  // hands the slot straight on
     this.inFlight = Math.max(0, this.inFlight - 1);
@@ -446,6 +450,11 @@ function identityConfig(identity: 'bot' | 'human' = 'bot') {
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+/** A sleep the stall watchdog can name if it turns out to be the wait. */
+const sleepFor = async (ms: number, why: string) => {
+  const w = watchdog.waiting(`sleep ${Math.round(ms / 1000)}s: ${why}`);
+  try { await sleep(ms); } finally { watchdog.done(w); }
+};
 
 /** Result of the write-free prepare() step, consumed by the serial writer. */
 type Prepared =
@@ -522,6 +531,8 @@ export class Bot {
     // pacer uses. Without this each overlapping job claims the whole read allowance, and
     // on Toolforge three long jobs routinely overlap — see READ_LIMITS.
     this.reads.countRuns = () => this.runs.beat();
+    watchdog.probe(() => `صف خواندن: ${this.reads.describe()}`);
+    watchdog.startWatchdog();
     process.on('SIGINT', () => {
       console.log('\n⏹  دریافت SIGINT — پس از پایان صفحهٔ جاری متوقف می‌شوم…');
       this.stopRequested = true;
@@ -593,7 +604,7 @@ export class Bot {
             console.log(`  … maxlag ${json.error.lag}s روی ${json.error.host ?? '?'} — ${Math.round(wait / 1000)}s صبر`);
           }
           if (attempt >= 8) throw new BotStop('maxlag پایدار — توقف', true);
-          await sleep(wait);
+          await sleepFor(wait, 'maxlag');
           continue;
         }
         return json;
@@ -602,7 +613,7 @@ export class Bot {
       // Obey the server's own figure when it gave one; fall back to exponential backoff
       // only when it did not.
       const asked = this.pacer.takeRetryAfterMs();
-      await sleep(asked || Math.min(30000, 2000 * 2 ** attempt));
+      await sleepFor(asked || Math.min(30000, 2000 * 2 ** attempt), `تلاش دوباره ${attempt + 1}${asked ? ' (Retry-After)' : ''}`);
     }
   }
   /**
@@ -633,10 +644,14 @@ export class Bot {
    * bot and the human account. Reads are anonymous, so no session is involved.
    */
   async apiGetOn(api: string, p: Record<string, string>): Promise<any> {
-    await this.reads.acquire();
+    const what = `${api.includes('en.wikipedia') ? 'en' : 'fa'} ${p.action}:${p.prop ?? p.list ?? p.meta ?? ''} ${(p.titles ?? p.page ?? p.bltitle ?? '').slice(0, 60)}`;
+    const q = watchdog.waiting(`صف خواندن → ${what}`);
+    try { await this.reads.acquire(); } finally { watchdog.done(q); }
+    const w = watchdog.waiting(`درخواست ${what}`);
     try {
       return await this.getThrough(api, p);
     } finally {
+      watchdog.done(w);
       // `finally`, not after the return: a read that throws must hand its slot back, or
       // a run leaks one in-flight slot per failure and eventually deadlocks on a limit
       // it believes is full. The retry loop inside makes a throw here uncommon and
@@ -706,10 +721,13 @@ export class Bot {
    * src/pacing.ts, and must not also queue behind a batch of reads.
    */
   private async postRead(p: Record<string, string>): Promise<any> {
-    await this.reads.acquire();
+    const q = watchdog.waiting(`صف خواندن → POST ${p.action} ${(p.title ?? p.page ?? '').slice(0, 60)}`);
+    try { await this.reads.acquire(); } finally { watchdog.done(q); }
+    const w = watchdog.waiting(`درخواست POST ${p.action} ${(p.title ?? p.page ?? '').slice(0, 60)}`);
     try {
       return await this.apiPost(p);
     } finally {
+      watchdog.done(w);
       this.reads.release();
     }
   }
@@ -1001,7 +1019,7 @@ export class Bot {
         const wait = asked || (Number.isFinite(lag) ? (lag + 1) * 1000 : 5000);
         console.log(`  … maxlag ${r.error?.lag}s روی ${r.error?.host ?? '?'} — `
           + `${Math.round(wait / 1000)}s صبر${asked ? ' (به درخواست کارساز)' : ''}`);
-        await sleep(wait);
+        await sleepFor(wait, 'maxlag (نوشتن)');
         continue;
       }
       if (code === 'abusefilter-warning') { // acknowledge by re-submitting once
@@ -1250,7 +1268,8 @@ export function countErrorMarkers(html: string): number {
     + (html.match(/class="cs1-visible-error/g)?.length ?? 0);
 }
 
-const DIFF_SAMPLES = 12;
+/** How many dry-run diffs to print; DIFF_SAMPLES=0 prints none, a large value prints all. */
+const DIFF_SAMPLES = Number(process.env.DIFF_SAMPLES ?? 12);
 /** How many changed lines to show per page before truncating. */
 const DIFF_LINES_PER_PAGE = 8;
 /** Characters of context shown around a change. */
