@@ -26,7 +26,7 @@ import { gateDiff } from '../task-12/rewrite.js';
 import { DELETION_RE } from '../task-24/attribution.js';
 import { enBacklinkPairs, enLinkPairs, nearMissRedLinks, navboxes, orphans, type NavboxPlan, type Orphan } from './data.js';
 import {
-  categoryTemplates, contentRedLinks, countingLinks, enTranscludes, hatnoteOnly,
+  categoryTemplates, contentRedLinks, countingLinks, enLinksTo, enTranscludes, hatnoteOnly,
   pageInfo, redLinkSources, render, templateAliases, texts,
 } from './live.js';
 import { canonicalTitle } from './normalise.js';
@@ -158,12 +158,14 @@ async function planEn(bot: Bot, orph: Map<string, Orphan>, want: number, seed: n
       // Templates first: one template edit reaches every article that uses it. At most 3
       // pages per orphan in one run — one is enough to de-orphan it.
       const ps = byOrphan.get(o)!.sort((a, b) => Number(b.src.startsWith('الگو:')) - Number(a.src.startsWith('الگو:'))).slice(0, 3);
+      // The quota counts PAGES, the unit of an edit, so a trial of «20» is 20 edits.
       for (const p of ps) {
+        if (n >= want) break;
         if (inf.en && canonicalTitle(inf.en) !== p.en) continue;    // fa's langlink moved since the replica read
+        if (!PLANS.has(p.src)) n++;
         const pl = planFor(p.src);
         pl.en.set(p.en, o); pl.orphans.add(o);
       }
-      n++;
     }
   }
 }
@@ -196,11 +198,23 @@ async function planRed(bot: Bot, orph: Map<string, Orphan>, want: number, seed: 
       if (/\u200c/.test(h.red) && !/\u200c/.test(h.orphan) && h.red.replace(/\u200c/g, ' ') === h.orphan) {
         DECLINED.push({ kind: 'red', page: h.orphan, why: `شاید نام بهتر «${h.red}» باشد (انتقال نیازمند تصمیم ویرایشگر است)` });
       }
-      for (const s of srcs.slice(0, 5)) {
+      // A spelling match is not a subject match: the trial dry run (۹ دسامبر ۲۰۲۶) sent a
+      // red [[کریم دولتی]] about an official to the village «کریم‌دولتی». The link is
+      // made only when en agrees: the source's en article links the orphan's en article.
+      // No en on either side → listed for a person, never guessed.
+      const srcInfo = await pageInfo(bot, srcs.slice(0, 5));
+      const srcEn = srcs.slice(0, 5).map(s => [s, srcInfo.get(s)?.en ?? null] as const);
+      const enYes = o.en ? await enLinksTo(bot, srcEn.flatMap(([, e]) => e ? [e] : []), o.en) : new Set<string>();
+      for (const [s, se] of srcEn) {
+        if (n >= want) break;
+        if (!o.en || !se || !enYes.has(se)) {
+          DECLINED.push({ kind: 'red', page: s, why: `پیوند سرخ «${h.red}» شاید همان «${h.orphan}» باشد؛ ویکی‌پدیای انگلیسی تأیید نمی‌کند` });
+          continue;
+        }
+        if (!PLANS.has(s)) n++;
         const pl = planFor(s);
         pl.red.set(canonicalTitle(h.red), h.orphan); pl.orphans.add(h.orphan);
       }
-      n++;
     }
   }
 }
