@@ -21,12 +21,15 @@ the flag. Task 3's notes left it out of scope for exactly that reason.
   made that the one condition for approval: the citation is of a book, which may carry an
   ISBN of its own that a person should look up. The move was dropped; those values are left
   as they are and listed in a section of their own on the report (46 rows, 40 articles).
-  The trial had already moved ISMNs on five pages; those were left in place.
-- The trial's five ISMN moves were kept: they are correct, and Huji did not ask for them back.
+  The trial had already moved ISMNs on five pages; they were reverted by hand on ۹ دسامبر.
 - Deployed ۸ دسامبر ۲۰۲۶ on Huji's conditional approval. `isbn-first`: 30 edits as MamouriBot
   (revisions 45157859–45158092), none reverted; every page left «رده:خطاهای یادکرد: شابک»
   and gained no other citation error. `isbn-backlog` then took the remaining 763 pages;
-  `isbn-weekly` runs Mondays 07:40 UTC.
+  `isbn-weekly` runs Mondays 07:40 UTC. The backlog finished ۹ دسامبر (762 edits, 1 opt-out).
+- ۹ دسامبر ۲۰۲۶: Huji checked the printed copy of «تحلیل ردیف», found it carries only an
+  ISMN, restored the five trial moves himself, and on ۱۰ دسامبر agreed to put the move back
+  into the task («برگردانید», بحث کاربر:Mamouri, section «شابم»). The move was restored
+  (the revert of 9da77ff) and the 9790… pages were rerun with `isbn-ismn`.
 
 ## How the module handles a wrong ISBN
 
@@ -44,8 +47,8 @@ Read from the live modules on ۷ دسامبر ۲۰۲۶, and checked by rendering
 - Persian and Arabic-Indic digits are converted before the ISBN check and are displayed
   in Persian either way, so they are never an error and the task never changes them.
 - The ISMN check does **not** convert them: `|ismn=۹۷۹۰…` is an error, `|ismn=9790…` is not,
-  and both display in Persian digits. The report tells editors to use Latin digits when they
-  move an ISMN by hand.
+  and both display in Persian digits. So an ISMN moved out of the ISBN field is written in
+  Latin digits.
 
 `isbn.ts::engineCheck` is a port of `isbn()`. Against the live module on 706 rendered values
 (300 invalid, 200 valid, 206 repaired) it agreed on every one; the three apparent
@@ -54,7 +57,7 @@ mismatches were `((…))` values, which the port is never called on.
 ## What it changes
 
 Measured on the 1,888 articles in «رده:خطاهای یادکرد: شابک» plus the flag users
-(replayed ۸ دسامبر ۲۰۲۶, after dropping the ISMN move): 824 pages change.
+(۷ دسامبر ۲۰۲۶): 868 pages change.
 
 | fix | count | example |
 |---|---|---|
@@ -62,6 +65,7 @@ Measured on the 1,888 articles in «رده:خطاهای یادکرد: شابک»
 | formatting: dashes, labels, stray marks | 201 | `شابک: {{چر}}ISBN 964-342-165-1{{رچ}}` → `964-342-165-1` |
 | flag removed | 61 | |
 | flagged ISBN wrapped in `((…))` | 36 | `964-6409-17-5` + flag → `((964-6409-17-5))` |
+| ISMN moved to `ismn=` | 61 | `شابک=۹۷۹۰۸۰۲۶۰۴۳۲۲` → `ismn=9790802604322` |
 | ISBN-10 and ISBN-13 of the same book | 34 | `0-8179-8421-6, 9780817984212` → `9780817984212` |
 
 ### The repair ladder (`repair()`)
@@ -79,6 +83,8 @@ none works, nothing is changed.
    lowercase final `x`. Never a digit added, removed, reordered or changed in script.
 4. Two forms of one book in one field: only if both are valid and the ISBN-10 converts to
    the ISBN-13. Two different books stay.
+5. A valid ISMN (`979-0…`) in the ISBN field is moved to `ismn=` unless the citation
+   already has one.
 
 Then the flag: an affirmative flag wraps whatever ISBN the ladder could not repair; the
 flag is removed in every case. A flag that holds a number (`|شابک نادرست=586031511`, «فیزیک
@@ -93,9 +99,6 @@ flag is removed in every case. A flag that holds a number (`|شابک نادرس
 - Touch a value that contains another template (`{{Please check ISBN}}`), a comment, a
   link or a ref; a citation inside another citation; anything in comments or `<nowiki>`;
   infoboxes; ISBNs in URLs or prose.
-- Move a valid ISMN (`979-0…`) out of the ISBN field, or even tidy it. It is reported in
-  its own section instead (`looksLikeIsmn`). Under an affirmative flag it is wrapped like
-  any other value, since the flag already hid its error.
 - Wrap an unflagged invalid ISBN. That would hide a typo; only an editor who has seen the
   book can say the printed number is wrong.
 - Change a valid ISBN's digits, digit script or hyphenation.
@@ -118,8 +121,7 @@ All of these must hold before a save:
 ## Report
 
 `ویکی‌پدیا:گزارش دیتابیس/شابک‌های نیازمند بازبینی`: every ISBN the task did not fix, with
-the article, parameter, value and the module's reason; ISMNs in the ISBN field in a second
-section, «شابم در پارامتر شابک». Rebuilt from a full scan on every run; not published when
+the article, parameter, value and the module's reason. Rebuilt from a full scan on every run; not published when
 the run was given an explicit title list (`TARGET_TITLES`/`TARGET_FILE`), since then the
 scan was partial. 1,574 rows in 1,055 articles on ۸ دسامبر ۲۰۲۶ (revision 45157746).
 

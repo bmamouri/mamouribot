@@ -27,6 +27,7 @@ const SUMMARY_OF: Record<Fix | 'flag' | 'flag-drop', string> = {
   formatnum: 'اصلاح نگارش شابک',
   reversed: 'اصلاح شابکی که بخش‌هایش وارونه نوشته شده بود',
   dedupe: 'حذف شابک تکراری همان کتاب',
+  ismn: 'انتقال ISMN از پارامتر شابک به پارامتر ismn',
 };
 
 function targetTitles(): string[] {
@@ -126,7 +127,7 @@ export const isbnCleanupTask: BotTask = {
   description:
     'جایگزینی پارامتر منسوخ «شابک نادرست» با نشانهٔ ((…)) که خود پودمان یادکرد برای شابک نادرستِ ' +
     'چاپ‌شده دارد، و اصلاح شابک‌هایی که تنها نگارششان نادرست است (خط تیرهٔ نادرست، برچسب «ISBN» درون ' +
-    'مقدار، بخش‌های وارونه). ربات هرگز رقمی را حدس نمی‌زند؛ شابکی که با این ' +
+    'مقدار، بخش‌های وارونه، ISMN در پارامتر شابک). ربات هرگز رقمی را حدس نمی‌زند؛ شابکی که با این ' +
     'اصلاح‌ها درست نشود برای بازبینی فهرست می‌شود.',
 
   recheckAfterDays: 30,
@@ -148,7 +149,7 @@ export const isbnCleanupTask: BotTask = {
     const parts: string[] = [];
     if (f.fixes.has('wrap')) parts.push(SUMMARY_OF.wrap);
     else if (f.fixes.has('flag')) parts.push(SUMMARY_OF['flag-drop']);
-    for (const k of ['tidy', 'formatnum', 'reversed', 'dedupe'] as Fix[]) {
+    for (const k of ['tidy', 'formatnum', 'reversed', 'dedupe', 'ismn'] as Fix[]) {
       if (f.fixes.has(k) && !parts.includes(SUMMARY_OF[k])) parts.push(SUMMARY_OF[k]);
     }
     return parts.join('؛ ') || undefined;
@@ -215,7 +216,6 @@ const REASON: Record<Unresolved['reason'], string> = {
   prefix: 'پیشوند جز ۹۷۸ و ۹۷۹',
   'flag-value': 'عدد در پارامتر «شابک نادرست»',
   markup: 'الگو یا کد دیگر درون مقدار',
-  ismn: 'شابم (ISMN) در پارامتر شابک؛ شابک کتاب را بیابید',
   ok: '',
 };
 
@@ -223,8 +223,6 @@ const faDigits = (n: number) => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷�
 const nowiki = (s: string) => `<nowiki>${s.replace(/<\/?nowiki>/g, '').replace(/\n/g, ' ')}</nowiki>`;
 
 export function buildReport(rows: ({ title: string } & Unresolved)[]): string {
-  const ismn = rows.filter(r => r.reason === 'ismn');
-  const rest = rows.filter(r => r.reason !== 'ismn');
   const lines = [
     'این فهرست شابک‌هایی را نشان می‌دهد که پودمان یادکرد نادرست می‌داند و نمی‌توان بی‌آنکه رقمی حدس زده شود اصلاحشان کرد. ' +
     'شابک را با خودِ کتاب یا فهرست کتابخانهٔ ملی بسنجید. اگر رقمی اشتباه تایپ شده، آن را اصلاح کنید. ' +
@@ -233,27 +231,12 @@ export function buildReport(rows: ({ title: string } & Unresolved)[]): string {
     '',
     `شمار ردیف‌ها: ${faDigits(rows.length)}؛ شمار مقاله‌ها: ${faDigits(new Set(rows.map(r => r.title)).size)}`,
     '',
+    '{| class="wikitable sortable"',
+    '! مقاله !! پارامتر !! مقدار !! ایراد',
   ];
-  const table = (rs: typeof rows) => {
-    lines.push('{| class="wikitable sortable"', '! مقاله !! پارامتر !! مقدار !! ایراد');
-    for (const r of rs) {
-      lines.push('|-', `| [[${r.title}]] || ${nowiki(r.key)} || ${nowiki(r.value)} || ${REASON[r.reason]}`);
-    }
-    lines.push('|}');
-  };
-  table(rest);
-  if (ismn.length) {
-    lines.push('',
-      '== شابم در پارامتر شابک ==',
-      'شماره‌هایی که با ۹۷۹-۰ آغاز می‌شوند شابک نیستند؛ این پیشوند به ' +
-      '[[شماره استاندارد بین‌المللی موسیقی]] (شابم) اختصاص دارد و ناشران گاهی آن را شابک می‌نامند. ' +
-      'کتاب ممکن است شابکِ جداگانه‌ای هم داشته باشد: آن را از شناسنامهٔ کتاب یا فهرست کتابخانهٔ ملی بیابید و ' +
-      'در <code><nowiki>|شابک=</nowiki></code> بگذارید، و شابم را به <code><nowiki>|ismn=</nowiki></code> با رقم‌های لاتین منتقل کنید ' +
-      '(پودمان شابمِ با رقم فارسی را نمی‌پذیرد). اگر کتاب شابک ندارد، فقط شابم را منتقل کنید.',
-      '',
-      `شمار ردیف‌ها: ${faDigits(ismn.length)}؛ شمار مقاله‌ها: ${faDigits(new Set(ismn.map(r => r.title)).size)}`,
-      '');
-    table(ismn);
+  for (const r of rows) {
+    lines.push('|-', `| [[${r.title}]] || ${nowiki(r.key)} || ${nowiki(r.value)} || ${REASON[r.reason]}`);
   }
+  lines.push('|}');
   return lines.join('\n') + '\n';
 }

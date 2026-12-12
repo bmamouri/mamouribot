@@ -59,8 +59,9 @@ eq('reversed', repair('٠-۵-٩١١٣١-٩٦٤'), { value: '٩٦٤-٩١١٣١-۵
 eq('same book twice (سپهر ذبیح)', repair('0-8179-8421-6, 9780817984212'), { value: '9780817984212', fix: 'dedupe' });
 eq('two different books stay', repair('978-3-319-49512-5 - 978-3-319-49510-1'), null);
 eq('formatnum', repair('{{formatnum:978-0-691-11610-5}}')?.fix, 'formatnum');
-eq('ISMN in the ISBN field is not repaired', repair('979-0-802605-02-2'), null);
+eq('ISMN in the ISBN field', repair('979-0-802605-02-2'), { value: '979-0-802605-02-2', fix: 'ismn', key: 'ismn' });
 ok('the ISMN really is valid', isValidIsmn('979-0-802605-02-2'));
+eq('an invalid ISMN is not moved', repair('979-0-802605-02-3'), null);
 
 console.log('\n== the flag ==');
 {
@@ -104,25 +105,18 @@ console.log('\n== the flag ==');
   eq('one-per-line layout kept', fixCitation(c).after, '{{یادکرد کتاب\n|عنوان=الف\n|شابک=((964-6409-17-5))\n}}');
 }
 
-console.log('\n== ISMN in the ISBN field: left for a person ==');
+console.log('\n== ISMN move ==');
 {
   const c = '{{یادکرد کتاب|عنوان=ردیف|شابک = 979-0-802605-02-2 }}';
-  const r = fixCitation(c);
-  eq('not moved (Huji: the book may have its own ISBN)', r.after, c);
-  eq('…and reported as an ISMN', r.unresolved.map(u => u.reason), ['ismn']);
+  eq('key renamed, spacing kept', fixCitation(c).after, '{{یادکرد کتاب|عنوان=ردیف|ismn = 979-0-802605-02-2 }}');
   const p = '{{یادکرد کتاب|عنوان=ردیف|شابک=۹۷۹۰۸۰۲۶۰۴۳۲۲}}';
-  eq('Persian digits: also left', fixCitation(p).after, p);
-  eq('…and reported as an ISMN', fixCitation(p).unresolved.map(u => u.reason), ['ismn']);
-  const d = '{{یادکرد کتاب|عنوان=ردیف|شابک=979–0–802605–02–2}}';
-  eq('not even tidied', fixCitation(d).after, d);
+  eq('Persian digits become Latin: the module\'s ISMN check cannot read them', fixCitation(p).after,
+     '{{یادکرد کتاب|عنوان=ردیف|ismn=9790802604322}}');
+  ok('a Persian-digit ISMN is invalid to the module', !isValidIsmn('۹۷۹۰۸۰۲۶۰۴۳۲۲'));
 }
 {
-  const c = '{{یادکرد کتاب|عنوان=ردیف|شابک=979-0-802605-02-3}}';
-  eq('an invalid 9790 number is reported by the module reason', fixCitation(c).unresolved.map(u => u.reason), ['group']);
-}
-{
-  const c = '{{یادکرد کتاب|عنوان=ردیف|شابک=979-0-802605-02-2|شابک نادرست=بله}}';
-  eq('under the flag it is wrapped like any other value', fixCitation(c).after, '{{یادکرد کتاب|عنوان=ردیف|شابک=((979-0-802605-02-2))}}');
+  const c = '{{یادکرد کتاب|عنوان=ردیف|شابک=979-0-802605-02-2|ismn=979-0-802605-02-2}}';
+  eq('not moved when the citation already has an ISMN', fixCitation(c).after, c);
 }
 
 console.log('\n== what must never change ==');
@@ -176,15 +170,6 @@ console.log('\n== report ==');
   const txt = buildReport([{ title: 'الف', key: 'شابک', value: '964-6409-17-5', reason: 'check' }]);
   ok('lists the article', txt.includes('[[الف]]'));
   ok('values are nowiki-wrapped', txt.includes('<nowiki>964-6409-17-5</nowiki>'));
-}
-{
-  const txt = buildReport([
-    { title: 'الف', key: 'شابک', value: '964-6409-17-5', reason: 'check' },
-    { title: 'ردیف', key: 'شابک', value: '979-0-802605-02-2', reason: 'ismn' },
-  ]);
-  const sec = txt.indexOf('== شابم در پارامتر شابک ==');
-  ok('ISMNs get their own section', sec > 0);
-  ok('…after the main table, and only there', txt.indexOf('[[ردیف]]') > sec && txt.indexOf('[[الف]]') < sec);
 }
 
 console.log(`\n${pass} passed, ${fails.length} failed`);

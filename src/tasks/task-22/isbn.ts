@@ -141,13 +141,13 @@ export function dedupeSameBook(value: string): string | null {
   return parts.find(p => toWestern(p).replace(STRIP, '').length === 13) ?? parts[0];
 }
 
-export type Fix = 'tidy' | 'formatnum' | 'reversed' | 'dedupe' | 'wrap';
+export type Fix = 'tidy' | 'formatnum' | 'reversed' | 'dedupe' | 'ismn' | 'wrap';
 
-export interface Repair { value: string; fix: Fix }
+export interface Repair { value: string; fix: Fix; key?: string }
 
 /**
  * The ladder. `null` = nothing safe to do. Rungs are ordered from the least change to
- * the most, and each result must pass `engineCheck`.
+ * the most, and each result must pass `engineCheck` (or `isValidIsmn`).
  */
 export function repair(value: string): Repair | null {
   const v = value.trim();
@@ -170,16 +170,11 @@ export function repair(value: string): Repair | null {
   if (t !== v && engineCheck(t) === 'ok') return { value: t, fix: 'tidy' };
   const d = dedupeSameBook(v);
   if (d) return { value: d, fix: 'dedupe' };
+  // Latin digits, because the ISMN check does not read Persian ones (see isValidIsmn).
+  // The citation still displays the number in Persian digits.
+  const w = toWestern(t);
+  if (isValidIsmn(w)) return { value: w, fix: 'ismn', key: 'ismn' };
   return null;
-}
-
-/**
- * A valid ISMN typed into the ISBN field. Left as it is and reported: the citation is of a
- * book, and the book may carry an ISBN of its own, which only a person can look up
- * (Huji, BRFA ۸ دسامبر ۲۰۲۶).
- */
-export function looksLikeIsmn(value: string): boolean {
-  return isValidIsmn(toWestern(tidy(value)));
 }
 
 // ---------------------------------------------------------------------------
@@ -195,7 +190,7 @@ const AFFIRMATIVE = new Set(['بله', 'آری', 'درست', 'yes', 'true', 'y',
 
 const keyOf = (p: Param) => (p.key ?? '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
 
-export interface Unresolved { key: string; value: string; reason: Reason | 'flag-value' | 'markup' | 'ismn' }
+export interface Unresolved { key: string; value: string; reason: Reason | 'flag-value' | 'markup' }
 
 export interface CiteChange { before: string; after: string; fixes: (Fix | 'flag')[] }
 
@@ -219,6 +214,7 @@ export function fixCitation(call: string): { after: string; fixes: (Fix | 'flag'
   const unresolved: Unresolved[] = [];
   const flags = params.filter(p => FLAG_KEYS.has(keyOf(p)));
   const affirmative = flags.some(p => AFFIRMATIVE.has(p.value.toLowerCase()));
+  const hasIsmn = params.some(p => ISMN_KEYS.has(keyOf(p)) && p.value !== '');
 
   // Edits as [start, end, replacement] on `call`, applied right to left.
   const edits: [number, number, string][] = [];
@@ -231,15 +227,14 @@ export function fixCitation(call: string): { after: string; fixes: (Fix | 'flag'
       if (engineCheck(v) !== 'ok') unresolved.push({ key: keyOf(p), value: v, reason: 'markup' });
       continue;
     }
-    // Under an affirmative flag an ISMN is wrapped like any other value: the flag already
-    // hid its error, so the wrap renders the same.
-    if (!affirmative && looksLikeIsmn(v)) {
-      unresolved.push({ key: keyOf(p), value: v, reason: 'ismn' });
-      continue;
-    }
-    const r = repair(v);
+    let r = repair(v);
+    if (r?.fix === 'ismn' && hasIsmn) r = null;
     if (r) {
       edits.push([p.vStart, p.vEnd, r.value]);
+      if (r.key) {
+        const keyAt = p.at + 1 + p.raw.indexOf(p.key!);
+        edits.push([keyAt, keyAt + p.key!.length, r.key]);
+      }
       fixes.push(r.fix);
     } else if (affirmative && engineCheck(v) !== 'ok') {
       edits.push([p.vStart, p.vEnd, `((${v}))`]);
