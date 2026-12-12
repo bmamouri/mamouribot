@@ -211,7 +211,7 @@ These have no schedule. They are the check, dry-run and trial steps for each tas
 | ۱۶ | `tf-check`, `tf-dry`, `tf-first` |
 | ۱۸ | `pl-check`, `pl-dry`, `pl-trial` (historical `--as-me` run), `pl-first` |
 | ۲۰ | `t20-census`, `t20-nav-census`, `t20-attested`, `t20-check`, `t20-dry`, `t20-first` |
-| ۲۲ | `isbn-check`, `isbn-dry`, `isbn-first`, `isbn-backlog` |
+| ۲۲ | `isbn-check`, `isbn-dry`, `isbn-first`, `isbn-backlog`, `isbn-ismn` |
 
 `--check` tests the credentials, the bot flag and the stop page, and makes no edits. A run
 without `--live` is a dry run.

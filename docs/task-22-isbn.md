@@ -29,7 +29,9 @@ the flag. Task 3's notes left it out of scope for exactly that reason.
 - ۹ دسامبر ۲۰۲۶: Huji checked the printed copy of «تحلیل ردیف», found it carries only an
   ISMN, restored the five trial moves himself, and on ۱۰ دسامبر agreed to put the move back
   into the task («برگردانید», بحث کاربر:Mamouri, section «شابم»). The move was restored
-  (the revert of 9da77ff) and the 9790… pages were rerun with `isbn-ismn`.
+  (the revert of 9da77ff) and the 9790… pages were rerun with `isbn-ismn` on ۱۲ دسامبر: 30 edits (revisions
+  45204689–45204804), all saved. One page, «ناصر فرهنگ‌فر», stays in the error category for
+  an unrelated 11-digit ISBN.
 
 ## How the module handles a wrong ISBN
 

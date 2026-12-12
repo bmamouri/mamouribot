@@ -44,6 +44,18 @@
   filelog-stdout: logs/isbn-backlog.out
   filelog-stderr: logs/isbn-backlog.err
 
+# The pages with an ISMN in the ISBN field, after the move was re-approved (۱۲ دسامبر ۲۰۲۶).
+# They were already in ~/state/isbn-cleanup.json, so a run of its own with a fresh state dir;
+# ismn-titles.txt comes from archive/task22-ismn-titles.mts.
+- name: isbn-ismn
+  command: env TARGET_FILE=ismn-titles.txt BOT_STATE_DIR=/data/project/mamouribot/state-ismn ./task-22-isbn/run.sh --live --delay 15
+  image: node20
+  mem: 1Gi
+  retry: 0
+  emails: onfailure
+  filelog-stdout: logs/isbn-ismn.out
+  filelog-stderr: logs/isbn-ismn.err
+
 # Drain the backlog, then weekly. Mondays 07:40 UTC, clear of the other jobs.
 - name: isbn-weekly
   command: ./task-22-isbn/run.sh --live --limit 500 --delay 15
