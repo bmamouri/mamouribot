@@ -184,6 +184,7 @@ A new name there is the only sign that something started reading a secret.
 | `destub-inventory-monthly` | ۱۰ | `0 2 1 * *` | `cd /data/project/mamouribot/task-10-destub && node ../destub-inventory.mjs` |
 | `pl-full` | ۱۸ | `15 * * * *` | `./task-18-portal-links/run.sh --live --limit 150 --delay 5` |
 | `isbn-weekly` | ۲۲ | `40 7 * * 1` | `./task-22-isbn/run.sh --live --limit 500 --delay 15` |
+| `tn-hourly` | ۲۴ | `55 * * * *` | `./task-24-translation-notice/run.sh --live --limit 60 --delay 15` |
 
 The ones with a `run.sh` are defined in `toolforge/task-NN-*/jobs.yaml`, except
 `cite-params-hourly`. That job and the last four rows were created by hand with
@@ -212,6 +213,7 @@ These have no schedule. They are the check, dry-run and trial steps for each tas
 | ۱۸ | `pl-check`, `pl-dry`, `pl-trial` (historical `--as-me` run), `pl-first` |
 | ۲۰ | `t20-census`, `t20-nav-census`, `t20-attested`, `t20-check`, `t20-dry`, `t20-first` |
 | ۲۲ | `isbn-check`, `isbn-dry`, `isbn-first`, `isbn-backlog`, `isbn-ismn` |
+| ۲۴ | `translation-notice-check`, `translation-notice-dry`, `translation-notice-trial` (historical `--as-me` run), `tn-first` |
 
 `--check` tests the credentials, the bot flag and the stop page, and makes no edits. A run
 without `--live` is a dry run.
@@ -246,6 +248,18 @@ ssh mamouri@login.toolforge.org 'become mamouribot toolforge jobs list'
 ssh mamouri@login.toolforge.org 'become mamouribot toolforge jobs quota'
 ```
 
+
+**Size a batch against the gap you will actually get, not `--delay`.** `--delay` is a floor
+that `Pacer` then multiplies by the number of this tool's concurrently running jobs, so one
+write rate is shared across all of them. Task 24's first Toolforge run asked for 15s and
+logged «shared with 2-3 other run(s)» at 41–66s, mean ~48s — a bit over 3× — because the
+hourly and `*/10` jobs overlap. Budget `limit × delay × 3` for an hourly job, and read the
+`⏳` lines of the first live run before trusting any estimate.
+
+That matters more than being late, because **every cronjob here has
+`concurrencyPolicy=Forbid`**: a run still going when the next is due is *skipped*, not
+queued. An oversized batch therefore loses most of its runs while each individual log still
+ends in a clean «خلاصه», which is invisible unless you compare run timestamps.
 
 The tool's memory quota is 8Gi. On ۲۸ نوامبر ۲۰۲۶ the long daily jobs (`cu-daily`, `lf-daily`,
 `lf-ib-daily`, `tf-daily`) plus `wikt-trial` held 7.5Gi, and a new 1Gi job failed in 2 s with

@@ -10,13 +10,23 @@
 # SCALE. ~370,000 talk pages to create, and the category keeps gaining members, so this is a
 # standing capped job rather than a backlog drain: it stays scheduled after the backlog clears.
 #
-# PACE. The request told the community «فاصلهٔ ۱۵ ثانیه میان ویرایش‌ها … حدود دو ماه», and that
-# is the figure the approval was given against, so 15s is a commitment and not a tunable.
-# 200 per hourly run is what fits: 200 × 15s ≈ 50 min, inside the hour with room for the
-# enumeration and the pre-save reads. It must stay under the hour — every Toolforge cronjob
-# has concurrencyPolicy=Forbid, so a run still going when the next is due does not queue,
-# it is SKIPPED, which would quietly cost a run a day while the logs still look healthy.
-# 4,800 edits/day clears the backlog in ~77 days, matching what the request promised.
+# PACE. `--delay 15` is a FLOOR, not the gap. Pacer multiplies it by the number of this
+# tool's concurrently running jobs, so that all of them together still respect one write
+# rate for the account. The first live run on Toolforge logged «shared with 2-3 other
+# run(s)» and waited 41-66s between edits, mean ~48s, against the 15s asked for. That is
+# the intended behaviour and it errs safe, but it decides the batch size:
+#
+#   60 × 48s ≈ 48 min   fits the hour
+#   200 × 48s ≈ 2.7 h   OVERRUNS
+#
+# Overrunning is not merely late. Every Toolforge cronjob has concurrencyPolicy=Forbid, so
+# a run still going when the next is due is SKIPPED, not queued — an oversized batch
+# quietly loses most of its runs while every log still reads as healthy.
+#
+# So: 60 per hour, ~1,440 edits/day. The request estimated «حدود دو ماه» from 15s × 371,000;
+# at the real shared pace it is nearer eight months. Nothing is promised that isn't kept —
+# the gap is longer than stated, never shorter — but the duration is the operator's call to
+# revisit, and raising it means reducing what else runs concurrently, not lowering the floor.
 #
 # ⚠️ `toolforge jobs load` SYNCS — it deletes scheduled jobs absent from the file it is
 # given, including every other task's jobs. Use `toolforge jobs run` / `delete` per job.
@@ -51,7 +61,7 @@
 # The approved standing job. Minute 55 keeps it clear of the other hourly jobs
 # (cite-params-hourly :25, tx-hourly :45, pl-full :15) and of the */10 and */15 watchers.
 - name: tn-hourly
-  command: ./task-24-translation-notice/run.sh --live --limit 200 --delay 15
+  command: ./task-24-translation-notice/run.sh --live --limit 60 --delay 15
   image: node20
   mem: 1Gi
   schedule: "55 * * * *"
