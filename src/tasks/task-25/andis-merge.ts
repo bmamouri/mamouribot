@@ -25,7 +25,8 @@ import type { Bot, BotTask } from '../../core.js';
 import { checkWikitext } from '../../lib/gates.js';
 import {
   anchorFor, list, listTitleFor, nameClash, navboxWith, orphanFields, parse,
-  redirect, resolveLinks, row, unresolvedLinks, NAVBOX, type Parsed,
+  redirect, resolveLinks, row, unresolvedLinks, COLUMNS, NAVBOX, NOTE_FIELDS,
+  type Parsed,
 } from './andis.js';
 
 /** Provinces with their own category, in the order the task works them. */
@@ -138,6 +139,9 @@ function anchorIds(html: string): Set<string> {
 
 /** A row name as MediaWiki renders it into an `id`: spaces become underscores. */
 const anchorId = (name: string) => name.replace(/ /g, '_');
+
+/** The fields a row undertakes to carry, and so the ones `verify` holds it to. */
+const CARRIED = [...COLUMNS.map(c => c.param), ...NOTE_FIELDS];
 
 /** All provinces in the navbox's reading order, which is alphabetical, not work order. */
 const NAVBOX_ORDER = [...PROVINCES, 'خراسان شمالی'].sort((a, b) => collator.compare(a, b));
@@ -347,10 +351,15 @@ export const andisMergeTask: BotTask = {
     if (!anchorIds(html).has(anchorId(anchor))) {
       return { ok: false, detail: `لنگر «${anchor}» در فهرست زنده نیست` };
     }
-    // Every value the article carried must be visible in the list.
+    // Every value the row UNDERTOOK to carry must be visible in the list. The set is
+    // the columns plus the note fields, which is exactly what `orphanFields` lets
+    // through: a field outside it — `روی‌نقشه=آری`, `فاصله تا نزدیک‌ترین روستا` — is
+    // deliberately dropped as map furniture, and asserting on it refused all 20 of
+    // زنجان's articles on the first live run for data no row ever promised.
     const lost: string[] = [];
-    for (const [k, v] of Object.entries(plan.parsed.fields)) {
-      if (k === 'استان' || k === 'نام اندیس') continue;
+    for (const k of CARRIED) {
+      const v = plan.parsed.fields[k];
+      if (!v) continue;
       const plain = v.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').trim();
       if (plain && !html.includes(plain)) lost.push(`${k}=${plain}`);
     }
