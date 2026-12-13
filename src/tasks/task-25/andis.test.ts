@@ -7,7 +7,7 @@
  * that differs from the title by one ZWNJ.
  */
 import {
-  anchorFor, linkTargets, list, nameClash, navboxWith, normName, note,
+  anchorFor, fixZwnj, linkTargets, list, nameClash, navboxWith, normName, note,
   orphanFields, parse, parseInfobox, redirect, resolveLinks, row, stripLinks,
   unresolvedLinks, COLUMNS, LINK_MAP, NOTE_FIELDS, UNLINK,
 } from './andis.js';
@@ -62,7 +62,8 @@ check('lead has the ref stripped', !(aq.lead || '').includes('<ref'));
 
 // The three values the 2024 merge dropped must all reach the row.
 const aqRow = row('اندیس آقامیرا ۲', aq);
-for (const v of ['Cu۲S', 'طلا ، نقره', 'رگه ای']) {
+// «رگه ای» arrives as «رگه‌ای»: the value is carried, its orthography repaired.
+for (const v of ['Cu۲S', 'طلا ، نقره', 'رگه\u200cای']) {
   check(`row carries «${v}» (lost in 2024)`, aqRow.includes(v));
 }
 eq('row name comes from the title', /\| نام = (.*)/.exec(aqRow)?.[1], 'آقامیرا ۲');
@@ -239,7 +240,37 @@ check('عیار (5 articles of 3,020) costs no column',
       !COLUMNS.some(c => c.param === 'عیار') && NOTE_FIELDS.includes('عیار'));
 check('عیار still reaches the reader, in the note',
       note({ 'عیار': '۱٫۲ درصد' }).includes('۱٫۲ درصد'));
-eq('13 parameters, 12 rendered columns besides the name', COLUMNS.length, 13);
+eq('12 parameters, 11 rendered columns besides the name', COLUMNS.length, 12);
+
+// ارتفاع and ارتفاع بلندترین نقطه disagree in 562 of the 577 articles holding both,
+// and nothing says which is the اندیس. Neither gets a column; both are labelled in
+// the note, so the reader sees the pair instead of one presented as the answer.
+check('ارتفاع has no column of its own',
+      !COLUMNS.some(c => c.param === 'ارتفاع'));
+const heights = note({ 'ارتفاع': '۲۶۳۸ متر', 'ارتفاع بلندترین نقطه': '۱۵۰۰ متر' });
+check('both heights survive, labelled',
+      heights.includes('ارتفاع: ۲۶۳۸ متر')
+      && heights.includes('ارتفاع بلندترین نقطه: ۱۵۰۰ متر'));
+
+// ── ZWNJ: «توده ای» is not a word, «توده‌ای» is ──
+eq('relative ای is bound', fixZwnj('رگه ای'), 'رگه\u200cای');
+eq('…and the other two commonest', fixZwnj('توده ای و لایه ای'),
+   'توده\u200cای و لایه\u200cای');
+eq('participial شده is bound', fixZwnj('گزارش شده'), 'گزارش\u200cشده');
+eq('plural ها is bound', fixZwnj('کانی ها'), 'کانی\u200cها');
+eq('comparative تر is bound', fixZwnj('بزرگ تر'), 'بزرگ\u200cتر');
+eq('a ZWNJ already there is left alone', fixZwnj('رگه\u200cای'), 'رگه\u200cای');
+eq('a bare word is untouched', fixZwnj('آهک'), 'آهک');
+// «ای» also opens a vocative and «ها» can stand alone; neither appears in this data,
+// but the rule must not fire on a word that merely STARTS a value.
+eq('a leading ای is not bound to nothing', fixZwnj('ای'), 'ای');
+// The target of a link is a PAGE NAME. Rewriting it would silently repoint the link.
+eq('a link target is never touched', fixZwnj('[[رگه ای]]'), '[[رگه ای]]');
+eq('…but a piped label is', fixZwnj('[[رگه ای|رگه ای]]'), '[[رگه ای|رگه\u200cای]]');
+eq('text around a link is fixed', fixZwnj('توده ای از [[مس]] لایه ای'),
+   'توده\u200cای از [[مس]] لایه\u200cای');
+check('row() repairs orthography in the note too',
+      note({ 'توضیحات_سنگ': 'در نمونه گزارش شده' }).includes('گزارش\u200cشده'));
 
 const typeRow = (andis: string, madde: string) =>
   row('اندیس نمونه', parse(`{{جعبه اطلاعات اندیس‌های ایران

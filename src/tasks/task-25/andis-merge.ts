@@ -24,9 +24,9 @@
 import type { Bot, BotTask } from '../../core.js';
 import { checkWikitext } from '../../lib/gates.js';
 import {
-  anchorFor, list, listTitleFor, nameClash, navboxWith, orphanFields, parse,
-  redirect, resolveLinks, row, unresolvedLinks, COLUMNS, NAVBOX, NOTE_FIELDS,
-  type Parsed,
+  anchorFor, fixZwnj, list, listTitleFor, nameClash, navboxWith, normName,
+  orphanFields, parse, redirect, resolveLinks, row, sameType, stripLinks,
+  unresolvedLinks, COLUMNS, NAVBOX, NOTE_FIELDS, type Parsed,
 } from './andis.js';
 
 /** Provinces with their own category, in the order the task works them. */
@@ -356,12 +356,20 @@ export const andisMergeTask: BotTask = {
     // through: a field outside it — `روی‌نقشه=آری`, `فاصله تا نزدیک‌ترین روستا` — is
     // deliberately dropped as map furniture, and asserting on it refused all 20 of
     // زنجان's articles on the first live run for data no row ever promised.
+    // Compare the way the ROW writes the value, not the raw field: the row unlinks
+    // the map sheet, re-points a dead link, restores a missing ZWNJ, and sends
+    // نوع ماده only when it differs from نوع اندیس. Comparing raw text against a
+    // deliberately normalised cell reports a loss that did not happen — it refused
+    // 12 of آذربایجان غربی's articles over «غیر فلزی» vs «غیرفلزی», a difference the
+    // row itself introduced on purpose.
+    const rendered = normName(html);
     const lost: string[] = [];
     for (const k of CARRIED) {
       const v = plan.parsed.fields[k];
       if (!v) continue;
-      const plain = v.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').trim();
-      if (plain && !html.includes(plain)) lost.push(`${k}=${plain}`);
+      if (k === 'نوع ماده' && sameType(plan.parsed.fields)) continue;
+      const plain = stripLinks(fixZwnj(resolveLinks(v))).trim();
+      if (plain && !rendered.includes(normName(plain))) lost.push(`${k}=${plain}`);
     }
     if (lost.length) return { ok: false, detail: `در فهرست نیست: ${lost.slice(0, 4).join('، ')}` };
     return { ok: true, detail: `لنگر «${anchor}» و همهٔ مقدارها در فهرست هست` };

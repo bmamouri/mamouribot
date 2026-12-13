@@ -74,7 +74,6 @@ export const COLUMNS: { param: string; column: string; unlink?: boolean }[] = [
   { param: 'سن سنگ میزبان', column: 'سن سنگ میزبان' },
   { param: 'فرمول شیمیایی', column: 'فرمول شیمیایی' },
   { param: 'شکل', column: 'شکل' },
-  { param: 'ارتفاع', column: 'ارتفاع' },
   { param: 'وضعیت_لرزه', column: 'لرزه‌خیزی' },
 ];
 
@@ -116,7 +115,13 @@ export const UNLINK: ReadonlySet<string> = new Set([
 /** Fields that have no column and must survive in the row's free-text note. */
 export const NOTE_FIELDS = [
   'تعداد نمونه گرفته شده', 'پتروگرافی', 'مقطع صیقلی', 'کانی سنگین', 'آنالیز',
-  'توضیحات_معدن', 'توضیحات_سنگ', 'سابقه_زلزله', 'ارتفاع بلندترین نقطه',
+  'توضیحات_معدن', 'توضیحات_سنگ', 'سابقه_زلزله',
+  // ارتفاع and ارتفاع بلندترین نقطه disagree in 562 of the 577 articles that carry
+  // both — «۲۶۳۸ متر» beside «۱۵۰۰ متر» — and the source gives no way to tell which
+  // is the اندیس itself. Printing one in a column as if it were the authority, next
+  // to the other in the note, states a fact the data does not support. Both go in the
+  // note, labelled, where the reader sees the pair and can judge.
+  'ارتفاع', 'ارتفاع بلندترین نقطه',
   'شهرستان', 'بخش', 'دهستان',
   // عیار is filled in 5 articles out of 3,020. A column costs width on all 3,020.
   'عیار',
@@ -214,6 +219,42 @@ export function stripLinks(v: string): string {
     .trim();
 }
 
+/**
+ * Suffixes the 2012 import wrote with a full space where Persian takes a ZWNJ:
+ * «رگه ای» (334 articles), «لایه ای» (300), «توده ای» (233), «گزارش شده» (108).
+ *
+ * Only the forms that are ALWAYS bound: the «ای» of a relative adjective, the plural
+ * «ها», the comparative «تر»/«ترین», and the participial «شده»/«نشده». «می»/«نمی» are
+ * left out on purpose — they attach to the verb that FOLLOWS, so the same rule
+ * applied blindly would join the wrong pair.
+ *
+ * وپ:دستور خط asks for the ZWNJ in exactly these places.
+ */
+const ZWNJ_SUFFIX = /(\S) (ای|ها|های|هایی|تر|ترین|شده|نشده|اند)(?=$|[\s،؛.()\]|])/g;
+
+/**
+ * A value with its missing ZWNJs restored: «توده ای» → «توده‌ای».
+ *
+ * Runs on the DISPLAY text only; a link target is left exactly as written, because
+ * `[[رگه ای]]` and `[[رگه‌ای]]` are different pages and silently retargeting a link
+ * is how a blue link starts pointing somewhere else.
+ */
+export function fixZwnj(v: string): string {
+  const fix = (s: string) => {
+    let out = s, prev;
+    // Twice over: «لایه ها ی» style chains overlap, and one pass leaves the second.
+    do { prev = out; out = out.replace(ZWNJ_SUFFIX, '$1\u200c$2'); } while (out !== prev);
+    return out;
+  };
+  const parts = (v || '').split(/(\[\[[^\]]*\]\])/);
+  return parts.map((p) => {
+    if (!p.startsWith('[[')) return fix(p);
+    const bar = p.indexOf('|');
+    // Piped: the label is display text and is fixed; the target is not.
+    return bar < 0 ? p : p.slice(0, bar + 1) + fix(p.slice(bar + 1));
+  }).join('');
+}
+
 const LINK_RE = /\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g;
 
 /** Every wikilink target in a value. */
@@ -288,7 +329,7 @@ export function nameClash(title: string, p: Parsed): string[] | null {
 export function note(fields: Record<string, string>): string {
   const parts: string[] = [];
   for (const f of NOTE_FIELDS) {
-    const v = resolveLinks((fields[f] || '').trim());
+    const v = fixZwnj(resolveLinks((fields[f] || '').trim()));
     if (v) parts.push(`${f.replace(/_/g, ' ')}: ${v}`);
   }
   return parts.join('؛ ');
@@ -300,6 +341,17 @@ export function orphanFields(fields: Record<string, string>): string[] {
   return Object.keys(fields).filter(k => !carried.has(k) && !IGNORED.has(k));
 }
 
+/**
+ * Whether `نوع اندیس` and `نوع ماده` say the same thing, as a reader would read it.
+ *
+ * They agree in 2,944 of 2,993 articles, and most of the rest differ only in spacing
+ * («غیرفلزی» / «غیر فلزی»), which is why the comparison folds ZWNJ and spaces.
+ */
+export function sameType(fields: Record<string, string>): boolean {
+  return normName(stripLinks(fields['نوع اندیس'] || ''))
+      === normName(stripLinks(fields['نوع ماده'] || ''));
+}
+
 /** One `{{مدخل جدول اندیس‌ها}}` call for an article. */
 export function row(title: string, p: Parsed): string {
   const name = anchorFor(title);
@@ -308,13 +360,12 @@ export function row(title: string, p: Parsed): string {
   // by spelling in most of the 49 that are not identical — «غیرفلزی» vs «غیر فلزی» —
   // and «غیرفلزی / غیر فلزی» in a cell is noise, not information. Compare the way a
   // reader would and send one value when they agree.
-  const sameType = normName(stripLinks(p.fields['نوع اندیس'] || ''))
-                === normName(stripLinks(p.fields['نوع ماده'] || ''));
+  const same = sameType(p.fields);
   for (const { param, column, unlink } of COLUMNS) {
-    if (param === 'نوع ماده' && sameType) continue;
+    if (param === 'نوع ماده' && same) continue;
     const raw = (p.fields[param] || '').trim();
     if (!raw) continue;
-    out.push(`| ${column} = ${unlink ? stripLinks(raw) : resolveLinks(raw)}`);
+    out.push(`| ${column} = ${fixZwnj(unlink ? stripLinks(raw) : resolveLinks(raw))}`);
   }
   const n = note(p.fields);
   if (n) out.push(`| توضیحات = ${n}`);
