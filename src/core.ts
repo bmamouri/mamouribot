@@ -69,8 +69,13 @@ export const BOT_UA = `${BOT_NAME}/1.0 (wikipedia:fa; User:${BOT_NAME}; https://
  * announces itself as an automated bot against edits attributed to a human account.
  * See docs/reference/mediawiki-api.md and lessons/api-and-permissions/bot-ua-must-not-pose-as-browser.md.
  */
-export const HUMAN_UA =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Brave/1.71 Chrome/130.0.0.0 Safari/537.36';
+//
+// From ۱۰ دسامبر ۲۰۲۶ Wikimedia answers a browser string sent from Node with 429 «We suspect
+// this request is automated: please respect our robot policy», while the same request with
+// an honest tool name succeeds. A browser disguise the servers reject is no cover at all,
+// so human runs name the tool and the operator. The UA is seen only in server logs; the
+// edits are still the operator's own, unflagged and listed under his account.
+export const HUMAN_UA = `Mamouri-tools/1.0 (https://fa.wikipedia.org/wiki/User:Mamouri) Node.js/${process.versions.node}`;
 
 /**
  * Page the operator/any editor can edit to halt the bot without an admin block.

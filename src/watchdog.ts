@@ -11,17 +11,21 @@
  * paced at most a few minutes apart, so a healthy run never gets near it.
  */
 
-interface Pending { what: string; since: number }
+interface Pending { what: string; since: number; until?: number }
 
 let lastActivity = Date.now();
 let seq = 0;
 const pending = new Map<number, Pending>();
 const probes: (() => string)[] = [];
 
-/** Something is about to wait; returns the token to pass to `done`. */
-export function waiting(what: string): number {
+/**
+ * Something is about to wait; returns the token to pass to `done`. `ownLimitMs` is for a
+ * wait that already has its own, longer timeout (a replica query may run ten minutes):
+ * silence is not a stall while such a wait is still inside its own limit.
+ */
+export function waiting(what: string, ownLimitMs?: number): number {
   const id = ++seq;
-  pending.set(id, { what, since: Date.now() });
+  pending.set(id, { what, since: Date.now(), until: ownLimitMs ? Date.now() + ownLimitMs : undefined });
   return id;
 }
 export function done(id: number) { pending.delete(id); lastActivity = Date.now(); }
@@ -43,6 +47,7 @@ export function startWatchdog() {
     const quiet = Date.now() - lastActivity;
     if (quiet < limitMs) return;
     const now = Date.now();
+    if ([...pending.values()].some(p => p.until !== undefined && p.until > now)) return;
     const lines = [...pending.values()]
       .sort((a, b) => a.since - b.since)
       .slice(0, 20)

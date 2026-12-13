@@ -35,6 +35,7 @@
  *
  * `auto` picks direct when the credentials file is there, ssh otherwise.
  */
+import * as watchdog from '../watchdog.js';
 import { spawn } from 'child_process';
 import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
@@ -82,6 +83,11 @@ export function parseCredentials(ini: string): { user: string; password: string 
 }
 
 function run(cmd: string, args: string[], stdin: string, timeoutMs: number): Promise<string> {
+  const w = watchdog.waiting(`${cmd}: ${stdin.replace(/\s+/g, ' ').slice(0, 80)}`, timeoutMs + 60_000);
+  return runInner(cmd, args, stdin, timeoutMs).finally(() => watchdog.done(w));
+}
+
+function runInner(cmd: string, args: string[], stdin: string, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', err = '';
@@ -180,6 +186,8 @@ async function rowsViaMysql(sql: string, wiki: Wiki): Promise<Record<string, str
     // page_title is binary; without this the driver hands back Buffers.
     charset: 'utf8mb4', connectTimeout: 30_000,
   });
+  // Replica queries over a whole wiki can run for many minutes; the watchdog allows 30.
+  const w = watchdog.waiting(`mysql: ${sql.replace(/\s+/g, ' ').slice(0, 80)}`, 30 * 60_000);
   try {
     const [rows] = await conn.query(sql) as unknown as [Record<string, unknown>[]];
     // Coerced to strings so this backend and the ssh one return the same shape; several
@@ -187,6 +195,7 @@ async function rowsViaMysql(sql: string, wiki: Wiki): Promise<Record<string, str
     return rows.map(r => Object.fromEntries(Object.entries(r).map(
       ([k, v]) => [k, Buffer.isBuffer(v) ? v.toString('utf8') : v === null ? '' : String(v)])));
   } finally {
+    watchdog.done(w);
     await conn.end();
   }
 }
