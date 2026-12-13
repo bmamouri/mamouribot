@@ -184,7 +184,7 @@ A new name there is the only sign that something started reading a secret.
 | `destub-inventory-monthly` | ۱۰ | `0 2 1 * *` | `cd /data/project/mamouribot/task-10-destub && node ../destub-inventory.mjs` |
 | `pl-full` | ۱۸ | `15 * * * *` | `./task-18-portal-links/run.sh --live --limit 150 --delay 5` |
 | `isbn-weekly` | ۲۲ | `40 7 * * 1` | `./task-22-isbn/run.sh --live --limit 500 --delay 15` |
-| `tn-hourly` | ۲۴ | `55 * * * *` | `./task-24-translation-notice/run.sh --live --limit 60 --delay 15` |
+| `tn-hourly` | ۲۴ | `55 * * * *` | `./task-24-translation-notice/run.sh --live --limit 30 --delay 15` |
 | `andis-hourly` | ۲۵ | `35 * * * *` | `./task-25-andis-merge/run.sh --live --limit 40 --delay 20` (a backlog drain — delete it when the log says «هیچ استانی برای ادغام نماند») |
 
 The ones with a `run.sh` are defined in `toolforge/task-NN-*/jobs.yaml`, except
@@ -253,10 +253,13 @@ ssh mamouri@login.toolforge.org 'become mamouribot toolforge jobs quota'
 
 **Size a batch against the gap you will actually get, not `--delay`.** `--delay` is a floor
 that `Pacer` then multiplies by the number of this tool's concurrently running jobs, so one
-write rate is shared across all of them. Task 24's first Toolforge run asked for 15s and
-logged «shared with 2-3 other run(s)» at 41–66s, mean ~48s — a bit over 3× — because the
-hourly and `*/10` jobs overlap. Budget `limit × delay × 3` for an hourly job, and read the
-`⏳` lines of the first live run before trusting any estimate.
+write rate is shared across all of them. Measured on task 24: 2 concurrent → ~30s, 3 → ~48s,
+4 → ~72s, 5 → ~92s against a 15s floor.
+
+Size to the **worst** case, not the average, because concurrency varies run to run: a batch
+built for the 48s seen on its first run overran as soon as five jobs overlapped, and the
+next run was skipped. Budget `limit × delay × 6` for an hourly job, and read the `⏳` lines
+of a few live runs before trusting any estimate.
 
 That matters more than being late, because **every cronjob here has
 `concurrencyPolicy=Forbid`**: a run still going when the next is due is *skipped*, not

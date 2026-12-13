@@ -12,21 +12,25 @@
 #
 # PACE. `--delay 15` is a FLOOR, not the gap. Pacer multiplies it by the number of this
 # tool's concurrently running jobs, so that all of them together still respect one write
-# rate for the account. The first live run on Toolforge logged «shared with 2-3 other
-# run(s)» and waited 41-66s between edits, mean ~48s, against the 15s asked for. That is
-# the intended behaviour and it errs safe, but it decides the batch size:
+# rate for the account. The gap therefore depends on what else is running, and it was
+# measured across the first live runs at:
 #
-#   60 × 48s ≈ 48 min   fits the hour
-#   200 × 48s ≈ 2.7 h   OVERRUNS
+#   2 concurrent → ~30s     3 → ~48s     4 → ~72s     5 → ~92s
 #
-# Overrunning is not merely late. Every Toolforge cronjob has concurrencyPolicy=Forbid, so
-# a run still going when the next is due is SKIPPED, not queued — an oversized batch
-# quietly loses most of its runs while every log still reads as healthy.
+# Overrunning the window is not merely late. Every Toolforge cronjob has
+# concurrencyPolicy=Forbid, so a run still going when the next is due is SKIPPED, not
+# queued, and a skipped run writes nothing of its own — the loss shows up only by diffing
+# «LAST SCHEDULE» against the log.
 #
-# So: 60 per hour, ~1,440 edits/day. The request estimated «حدود دو ماه» from 15s × 371,000;
-# at the real shared pace it is nearer eight months. Nothing is promised that isn't kept —
-# the gap is longer than stated, never shorter — but the duration is the operator's call to
-# revisit, and raising it means reducing what else runs concurrently, not lowering the floor.
+# So the batch must fit the WORST case, not the average. 60 was sized against the 48s of
+# the first run and overran the moment five jobs overlapped (60 × 92s ≈ 1.5 h, and the
+# 12:55 run was duly skipped). 30 × 92s ≈ 46 min fits even then, and simply finishes early
+# when the tool is quiet.
+#
+# That is ~720 edits/day, so the backlog takes about fourteen months rather than the «حدود
+# دو ماه» the request estimated from a bare 15s. Nothing promised is broken — the gap is
+# always longer than stated, never shorter — but if the duration matters, the lever is
+# running fewer jobs concurrently or adding a second window, not a lower floor.
 #
 # ⚠️ `toolforge jobs load` SYNCS — it deletes scheduled jobs absent from the file it is
 # given, including every other task's jobs. Use `toolforge jobs run` / `delete` per job.
@@ -61,7 +65,7 @@
 # The approved standing job. Minute 55 keeps it clear of the other hourly jobs
 # (cite-params-hourly :25, tx-hourly :45, pl-full :15) and of the */10 and */15 watchers.
 - name: tn-hourly
-  command: ./task-24-translation-notice/run.sh --live --limit 60 --delay 15
+  command: ./task-24-translation-notice/run.sh --live --limit 30 --delay 15
   image: node20
   mem: 1Gi
   schedule: "55 * * * *"
