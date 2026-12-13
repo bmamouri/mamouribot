@@ -7,10 +7,15 @@
  * «رده:مقاله‌های دارای الگوی یادکرد-ویکی» and of Arvin88's creations; the article each
  * came from is named beside it.
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   addNotice, braceEnd, decide, notice, parse, shapeAt,
 } from './attribution.js';
-import { _reset, _seed, faDigits, todayFa, translationNoticeTask as task } from './translation-notice.js';
+import {
+  _reset, _seed, candidates, faDigits, todayFa, translationNoticeTask as task,
+} from './translation-notice.js';
 
 let pass = 0;
 const fails: string[] = [];
@@ -201,6 +206,47 @@ ok('summary has no task number', !/وظیفه|۲۴/.test(task.summary), task.sum
 ok('summary is under 150 chars', task.summary.length < 150, String(task.summary.length));
 eq('digits', faDigits(1234), '۱۲۳۴');
 ok('todayFa looks Persian', /^[۰-۹]+ \S+ [۰-۹]{4}$/.test(todayFa(new Date('2026-12-09T00:00:00Z'))), todayFa());
+
+console.log('\n== enumeration skips what the checkpoint already settled ==');
+{
+  // The wedge this guards: categorymembers returns the SAME first page of a 505,000-member
+  // category every run. Collect that head blindly and the runner's isParked() filter drops
+  // all of it, so the job reports «هدف‌ها: 0» with exit 0 and an empty stderr — forever.
+  const members = Array.from({ length: 1200 }, (_, i) => `مقاله ${i}`);
+  const pages = (from: number) => ({
+    query: { categorymembers: members.slice(from, from + 500).map(title => ({ title })) },
+    ...(from + 500 < members.length ? { continue: { cmcontinue: String(from + 500) } } : {}),
+  });
+  const bot: any = {
+    apiGet: async (p: any) => pages(Number(p.cmcontinue ?? 0)),
+    opts: { dryRun: true, limit: 0 },
+  };
+
+  const dir = mkdtempSync(join(tmpdir(), 't24-'));
+  const prevDir = process.env.BOT_STATE_DIR;
+  process.env.BOT_STATE_DIR = dir;
+  try {
+    const fresh = await candidates(bot, 60);
+    eq('a fresh checkpoint takes the head of the category', fresh[0], 'مقاله 0');
+    eq('…and fills the batch', fresh.length, 60);
+
+    // The exact shape runTask writes: talk titles, keyed by the three buckets.
+    const done: Record<string, number> = {};
+    for (const a of members.slice(0, 700)) done[`بحث:${a}`] = Date.now();
+    writeFileSync(join(dir, 'translation-notice.json'),
+      JSON.stringify({ v: 3, done, deferred: {}, clean: {} }));
+
+    const next = await candidates(bot, 60);
+    ok('settled titles are skipped, not re-collected',
+      !next.some(t => done[`بحث:${t}`] !== undefined), next.slice(0, 3).join(', '));
+    eq('the frontier moves past them', next[0], 'مقاله 700');
+    eq('a capped run still gets a FULL batch past the frontier', next.length, 60);
+  } finally {
+    if (prevDir === undefined) delete process.env.BOT_STATE_DIR;
+    else process.env.BOT_STATE_DIR = prevDir;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 console.log('\n== positive control: the selector matches something real ==');
 ok('a real bullet from the category IS selected', decide(BULLET('پیوند =//en.wikipedia.org/w/index.php?title=Alan_Kulwicki&oldid=1327721241|عنوان = Alan Kulwicki|زبان =انگلیسی')).act === true);

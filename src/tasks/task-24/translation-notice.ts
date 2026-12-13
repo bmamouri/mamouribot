@@ -32,6 +32,7 @@
  * title, so transform() needs no network. `createsMissing` is on: almost every one of
  * these talk pages does not exist yet.
  */
+import { existsSync, readFileSync } from 'node:fs';
 import { type Bot, type BotTask } from '../../core.js';
 import { checkWikitext } from '../../lib/gates.js';
 import { gateDiff } from '../task-12/rewrite.js';
@@ -63,17 +64,54 @@ export const _skips = () => skipped;
 
 const talkOf = (article: string) => `بحث:${article}`;
 
-async function candidates(bot: Bot, want: number): Promise<string[]> {
+/**
+ * TALK titles already in this task's checkpoint (done, deferred or recently clean).
+ *
+ * Read during enumeration, not just by the runner. `categorymembers` returns the same
+ * first page of a 505,000-member category every time, so without this the capped run
+ * collects the identical head of the list, the runner's `isParked` filter removes all of
+ * it, and the job reports «هدف‌ها: 0 … پردازش=0» forever — exit 0, empty stderr, nothing
+ * in recent changes. That wedged this task after its first 157 edits, and wedged وظیفهٔ ۳
+ * for nine days before it; see the note on markClean() in lib/checkpoint.ts and
+ * TARGET_FILE_SKIP_SEEN in task-12.
+ */
+function seenTalkTitles(): Set<string> {
+  const path = `${process.env.BOT_STATE_DIR ?? '.state'}/translation-notice.json`;
+  if (!existsSync(path)) return new Set();
+  try {
+    const d = JSON.parse(readFileSync(path, 'utf8'));
+    return new Set([...Object.keys(d.done ?? {}), ...Object.keys(d.deferred ?? {}),
+      ...Object.keys(d.clean ?? {})]);
+  } catch { return new Set(); }
+}
+
+/**
+ * Walk the category, skipping articles whose talk page this task has already settled.
+ *
+ * `want` counts only the articles kept, so a capped run still gets a full batch however
+ * deep into the category the frontier has moved. Paging past the settled head costs one
+ * request per 500 titles and no page reads, which is the cheap half of enumeration.
+ */
+export async function candidates(bot: Bot, want: number): Promise<string[]> {
+  const seen = seenTalkTitles();
   const out: string[] = [];
   let cont: string | undefined;
+  let scanned = 0;
   do {
     const d: any = await bot.apiGet({
       action: 'query', list: 'categorymembers', cmtitle: CAT,
       cmnamespace: '0', cmlimit: '500', ...(cont ? { cmcontinue: cont } : {}),
     });
-    out.push(...(d.query?.categorymembers ?? []).map((m: any) => m.title));
+    for (const m of d.query?.categorymembers ?? []) {
+      scanned++;
+      if (!seen.has(talkOf(m.title))) out.push(m.title);
+    }
     cont = d.continue?.cmcontinue;
   } while (cont && out.length < want);
+  if (seen.size) {
+    console.log(`  ${faDigits(scanned)} عضو رده پیموده شد؛ `
+      + `${faDigits(scanned - out.length)} مورد پیش‌تر رسیدگی شده بود`);
+  }
   return out.slice(0, want);
 }
 
