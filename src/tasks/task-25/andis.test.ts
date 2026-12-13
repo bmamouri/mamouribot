@@ -229,6 +229,33 @@ check('list carries the navbox', page.includes('{{اندیس‌های ایران
 // The 2024 lists got this wrong: اردبیل's lead said آذربایجان شرقی.
 check('list does not name another province', !/استان (?!اردبیل)[^\]]*\]\]'''/.test(page));
 
+// ── the table must fit the article: a column is only worth its width ──
+check('نوع اندیس and نوع ماده are separate params…',
+      COLUMNS.some(c => c.param === 'نوع اندیس') && COLUMNS.some(c => c.param === 'نوع ماده'));
+check('…but adjacent, because the template renders them as ONE column',
+      Math.abs(COLUMNS.findIndex(c => c.param === 'نوع اندیس')
+               - COLUMNS.findIndex(c => c.param === 'نوع ماده')) === 1);
+check('عیار (5 articles of 3,020) costs no column',
+      !COLUMNS.some(c => c.param === 'عیار') && NOTE_FIELDS.includes('عیار'));
+check('عیار still reaches the reader, in the note',
+      note({ 'عیار': '۱٫۲ درصد' }).includes('۱٫۲ درصد'));
+eq('13 parameters, 12 rendered columns besides the name', COLUMNS.length, 13);
+
+const typeRow = (andis: string, madde: string) =>
+  row('اندیس نمونه', parse(`{{جعبه اطلاعات اندیس‌های ایران
+| نام اندیس=نمونه
+| نوع اندیس=${andis}
+| نوع ماده=${madde}
+}}`));
+check('identical types are sent once',
+      !typeRow('فلزی', 'فلزی').includes('| نوع ماده ='));
+check('types differing only by spacing are sent once — «غیرفلزی / غیر فلزی» is noise',
+      !typeRow('غیرفلزی', 'غیر فلزی').includes('| نوع ماده ='));
+check('types that really differ are BOTH sent, so the template can show the pair',
+      typeRow('چندفلزی', 'فلزی').includes('| نوع ماده = فلزی'));
+check('a link does not hide that the two agree',
+      !typeRow('[[فلزی]]', 'فلزی').includes('| نوع ماده ='));
+
 // ── the navbox: a province joins it only after its list is live ──
 const NB_ALL = ['آذربایجان شرقی', 'اردبیل', 'زنجان', 'قم'];
 const NB_NOW = `{{Navbox

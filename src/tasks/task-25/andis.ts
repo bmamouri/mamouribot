@@ -49,19 +49,24 @@ export const FIELDS = [
 export const INFOBOX = 'جعبه اطلاعات اندیس‌های ایران';
 
 /**
- * Infobox field → list column. The order here is the column order in the table.
+ * Infobox field → template parameter. The order here is the column order in the table.
  *
- * Nine of these are the columns the 2024 lists already had; the rest are the
- * thirteen populated fields that merge dropped on the floor (شکل in 1,093
- * articles, سن سنگ میزبان in 1,001, فرمول شیمیایی in 992, پاراژنز in 646 …).
- * The نظرخواهی's stated purpose was «اطلاعات در دسترس بمانند», so they are
- * carried across rather than discarded.
+ * Nine of these are the columns the 2024 lists already had; the rest are the populated
+ * fields that merge dropped on the floor (شکل in 1,093 articles, سن سنگ میزبان in
+ * 1,001, فرمول شیمیایی in 992, پاراژنز in 646 …). The نظرخواهی's stated purpose was
+ * «اطلاعات در دسترس بمانند», so they are carried across rather than discarded.
+ *
+ * `نوع اندیس` and `نوع ماده` are two parameters but ONE rendered column: they hold the
+ * same value in 2,944 of 2,993 articles (98%), so the template prints one of them and
+ * falls back to «الف / ب» for the 49 that differ. A column that repeats its neighbour
+ * on 98% of rows is width spent on nothing, and width is what made the first version
+ * overflow the article.
  */
 export const COLUMNS: { param: string; column: string; unlink?: boolean }[] = [
   { param: 'شهر', column: 'برگ نقشه', unlink: true },
   { param: 'نوع اندیس', column: 'نوع اندیس' },
-  { param: 'نام ماده', column: 'ماده' },
   { param: 'نوع ماده', column: 'نوع ماده' },
+  { param: 'نام ماده', column: 'ماده' },
   { param: 'نوع کانه', column: 'نوع کانه' },
   { param: 'پاراژنز', column: 'پاراژنز' },
   { param: 'ژنز', column: 'ژنز' },
@@ -69,7 +74,6 @@ export const COLUMNS: { param: string; column: string; unlink?: boolean }[] = [
   { param: 'سن سنگ میزبان', column: 'سن سنگ میزبان' },
   { param: 'فرمول شیمیایی', column: 'فرمول شیمیایی' },
   { param: 'شکل', column: 'شکل' },
-  { param: 'عیار', column: 'عیار' },
   { param: 'ارتفاع', column: 'ارتفاع' },
   { param: 'وضعیت_لرزه', column: 'لرزه‌خیزی' },
 ];
@@ -114,6 +118,8 @@ export const NOTE_FIELDS = [
   'تعداد نمونه گرفته شده', 'پتروگرافی', 'مقطع صیقلی', 'کانی سنگین', 'آنالیز',
   'توضیحات_معدن', 'توضیحات_سنگ', 'سابقه_زلزله', 'ارتفاع بلندترین نقطه',
   'شهرستان', 'بخش', 'دهستان',
+  // عیار is filled in 5 articles out of 3,020. A column costs width on all 3,020.
+  'عیار',
 ];
 
 /** Fields deliberately dropped: they say nothing a reader needs in a list row. */
@@ -298,7 +304,14 @@ export function orphanFields(fields: Record<string, string>): string[] {
 export function row(title: string, p: Parsed): string {
   const name = anchorFor(title);
   const out = [`{{مدخل جدول اندیس‌ها`, `| نام = ${name}`];
+  // The template prints «نوع اندیس / نوع ماده» when the two differ. They differ only
+  // by spelling in most of the 49 that are not identical — «غیرفلزی» vs «غیر فلزی» —
+  // and «غیرفلزی / غیر فلزی» in a cell is noise, not information. Compare the way a
+  // reader would and send one value when they agree.
+  const sameType = normName(stripLinks(p.fields['نوع اندیس'] || ''))
+                === normName(stripLinks(p.fields['نوع ماده'] || ''));
   for (const { param, column, unlink } of COLUMNS) {
+    if (param === 'نوع ماده' && sameType) continue;
     const raw = (p.fields[param] || '').trim();
     if (!raw) continue;
     out.push(`| ${column} = ${unlink ? stripLinks(raw) : resolveLinks(raw)}`);
