@@ -1,0 +1,260 @@
+/**
+ * Tests for وظیفهٔ ۲۵. No network.
+ *
+ * The inputs are real article wikitext, copied verbatim from the wiki rather than
+ * retyped, because the defects this task exists to avoid are all defects of real
+ * data: an unlinked value next to a linked one, a pipe inside a wikilink, a name
+ * that differs from the title by one ZWNJ.
+ */
+import {
+  anchorFor, linkTargets, list, nameClash, navboxWith, normName, note,
+  orphanFields, parse, parseInfobox, redirect, resolveLinks, row, stripLinks,
+  unresolvedLinks, COLUMNS, LINK_MAP, NOTE_FIELDS, UNLINK,
+} from './andis.js';
+
+let failures = 0;
+function check(what: string, cond: boolean, detail = '') {
+  if (!cond) { failures++; console.error(`✗ ${what}${detail ? ` — ${detail}` : ''}`); }
+  else console.log(`✓ ${what}`);
+}
+const eq = (what: string, got: unknown, want: unknown) =>
+  check(what, JSON.stringify(got) === JSON.stringify(want),
+        `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+
+// ── اندیس آقامیرا ۲, the article whose data the 2024 merge demonstrably lost ──
+const AQAMIRA = `{{جعبه اطلاعات اندیس‌های ایران
+| عنوان        = آقامیرا ۲
+| تصویر        = 
+| روی‌نقشه      = آری
+|استان =استان آذربایجان شرقی
+|شهر= ورزقان
+| نام اندیس=آقامیرا ۲
+|نوع اندیس=[[فلزی]]
+| نام ماده=[[مس]]
+| نوع ماده=[[فلزی]]
+|فرمول شیمیایی=Cu۲S
+| نوع کانه=کالکوسیت
+| پاراژنز=طلا ، نقره
+|ژنز=[[رسوبی]]
+|سنگ میزبان=آهک
+|شکل =رگه ای
+|وضعیت_لرزه=غیر فعال
+}}
+
+'''آقامیرا ۲''' یک [[اندیس (معدن)|اندیس]] فلزی است که در حوالی شهر [[ورزقان]] [[استان آذربایجان شرقی]] قرار دارد و [[کانی|مادهٔ معدنی]] موجود در آن، [[مس]] است.سنگ میزبان این اندیس آهک است<ref>{{یادکرد وب|عنوان=اطلاعات اندیس‌های ایران}}</ref>
+
+== جستارهای وابسته ==
+* [[فهرست اندیس‌های استان آذربایجان شرقی]]
+
+== منابع ==
+{{پانویس}}
+
+[[رده:اندیس‌های استان آذربایجان شرقی]]`;
+
+const aq = parse(AQAMIRA);
+
+eq('infobox: نام اندیس', aq.fields['نام اندیس'], 'آقامیرا ۲');
+eq('infobox: linked value kept whole', aq.fields['نوع اندیس'], '[[فلزی]]');
+eq('infobox: Latin+Persian digits', aq.fields['فرمول شیمیایی'], 'Cu۲S');
+eq('infobox: empty field omitted', aq.fields['تصویر'], undefined);
+eq('lead name', aq.leadName, 'آقامیرا ۲');
+check('lead has the ref stripped', !(aq.lead || '').includes('<ref'));
+
+// The three values the 2024 merge dropped must all reach the row.
+const aqRow = row('اندیس آقامیرا ۲', aq);
+for (const v of ['Cu۲S', 'طلا ، نقره', 'رگه ای']) {
+  check(`row carries «${v}» (lost in 2024)`, aqRow.includes(v));
+}
+eq('row name comes from the title', /\| نام = (.*)/.exec(aqRow)?.[1], 'آقامیرا ۲');
+check('row drops استان (the page is the province)', !aqRow.includes('استان آذربایجان'));
+
+// ── «شهر» is a map sheet: the value must appear, UNLINKED ──
+const SHEET = AQAMIRA.replace('|شهر= ورزقان', '|شهر= [[ورزقان]]');
+const sheetRow = row('اندیس آقامیرا ۲', parse(SHEET));
+check('sheet value present', sheetRow.includes('برگ نقشه = ورزقان'));
+check('sheet value NOT linked', !/برگ نقشه = .*\[\[/.test(sheetRow));
+check('other values keep their links', sheetRow.includes('[[مس]]'));
+
+// ── the anchor rule: derived from the title, never from the infobox ──
+eq('anchor strips the اندیس prefix', anchorFor('اندیس بالا کوه'), 'بالا کوه');
+eq('anchor keeps a non-prefixed title', anchorFor('آنومالی نازلو ۲'), 'آنومالی نازلو ۲');
+eq('anchor strips the (اندیس) qualifier', anchorFor('سیاه‌کوه (اندیس)'), 'سیاه‌کوه');
+eq('anchor keeps internal parentheses', anchorFor('اندیس آستمال (چمقان)'), 'آستمال (چمقان)');
+
+// The seven dead anchors of April 2024: each must now come out right.
+const DEAD: [string, string][] = [
+  ['آنومالی نازلو ۲', 'آنومالی نازلو ۲'],        // was #نارلو ۲
+  ['اندیس چمتان', 'چمتان'],                      // was #جمتان
+  ['اندیس گدار معدن‌ها', 'گدار معدن‌ها'],         // was #گلدار معدن‌ها
+  ['اندیس قارنی یارخ ۲', 'قارنی یارخ ۲'],        // was #یارخ ۲ (truncated)
+  ['اندیس آستمال (چمقان)', 'آستمال (چمقان)'],
+  ['اندیس آستمال چمتقان', 'آستمال چمتقان'],
+  ['اندیس خانه شیر ۱', 'خانه شیر ۱'],
+];
+for (const [title, want] of DEAD) eq(`dead anchor fixed: ${title}`, anchorFor(title), want);
+
+// The row's name and the redirect's anchor are the same string, by construction.
+for (const [title] of DEAD) {
+  const r = redirect(title, 'فهرست اندیس‌های معدنی استان اردبیل', 'اردبیل');
+  const anchor = /\[\[[^#\]]+#([^\]]+)\]\]/.exec(r)?.[1];
+  const rowName = /\| نام = (.*)/.exec(row(title, aq))?.[1];
+  check(`anchor === row name: ${title}`, anchor === rowName, `${anchor} vs ${rowName}`);
+}
+
+const red = redirect('اندیس بالا کوه', 'فهرست اندیس‌های معدنی استان اردبیل', 'اردبیل');
+check('redirect targets the anchor', red.includes('#بالا کوه]]'));
+check('redirect carries تغییرمسیر به لنگر', red.includes('{{تغییرمسیر به لنگر}}'));
+check('redirect keeps the province category', red.includes('[[رده:اندیس‌های استان اردبیل]]'));
+
+// ── nothing populated may be dropped ──
+eq('no orphan fields for a real article', orphanFields(aq.fields), []);
+const WIDE = parse(AQAMIRA.replace('|وضعیت_لرزه=غیر فعال',
+  '|وضعیت_لرزه=غیر فعال\n|کانی سنگین=مگنتیت\n|آنالیز=XRD\n|پتروگرافی=دارد\n|شهرستان=اهر'));
+eq('still no orphans with note-only fields', orphanFields(WIDE.fields), []);
+const n = note(WIDE.fields);
+for (const v of ['مگنتیت', 'XRD', 'دارد', 'اهر']) {
+  check(`note carries «${v}»`, n.includes(v));
+}
+check('note label has no underscore', !n.includes('_'));
+const wideRow = row('اندیس آقامیرا ۲', WIDE);
+check('wide row emits the note', wideRow.includes('| توضیحات = '));
+
+// An unknown field is reported rather than silently dropped.
+eq('an unmapped field is an orphan',
+   orphanFields({ 'یک چیز تازه': 'مقدار' }), ['یک چیز تازه']);
+
+// Every column and note field is accounted for in exactly one place.
+const dup = COLUMNS.map(c => c.param).filter(p => NOTE_FIELDS.includes(p));
+eq('no field is both a column and a note', dup, []);
+
+// ── name clashes: cosmetic ones are not a human's problem, real ones are ──
+const mk = (infobox: string, lead: string) =>
+  parse(`{{جعبه اطلاعات اندیس‌های ایران\n| نام اندیس=${infobox}\n}}\n\n'''${lead}''' یک اندیس است.`);
+eq('ZWNJ-only difference is not a clash',
+   nameClash('اندیس حسین‌آباد', mk('حسین‌آباد', 'حسین آباد')), null);
+eq('spacing-only difference is not a clash',
+   nameClash('اندیس آنومالی اسدآباد', mk('آنومالی اسد آباد', 'آنومالی اسدآباد')), null);
+eq('ي/ك difference is not a clash',
+   nameClash('اندیس كوه', mk('کوه', 'كوه')), null);
+check('a real difference IS a clash',
+      (nameClash('اندیس جهان‌آباد', mk('جهان آباد (B۱-B۲)', 'جهان‌آباد')) || []).length > 1);
+check('a layer code is a clash',
+      (nameClash('اندیس معمولان۲', mk('معمولان۲(ML2)', 'معمولان۲')) || []).length > 1);
+eq('identical names are not a clash',
+   nameClash('اندیس بالا کوه', mk('بالا کوه', 'بالا کوه')), null);
+
+eq('normName folds ZWNJ and ي/ك', normName('حسين‌آباد'), normName('حسین آباد'));
+eq('stripLinks takes the display side', stripLinks('[[کانی|مادهٔ معدنی]]'), 'مادهٔ معدنی');
+eq('stripLinks on a plain link', stripLinks('[[مس]]'), 'مس');
+eq('stripLinks leaves plain text', stripLinks('آهک ماسه‌ای'), 'آهک ماسه‌ای');
+
+// ── a pipe inside a wikilink must not truncate the value ──
+const PIPED = parse(`{{جعبه اطلاعات اندیس‌های ایران
+| نام اندیس=نمونه
+|سنگ میزبان=[[سنگ آهک|آهک]] و [[مارن]]
+|نوع ماده=فلزی
+}}`);
+eq('piped link survives whole', PIPED.fields['سنگ میزبان'], '[[سنگ آهک|آهک]] و [[مارن]]');
+eq('the field after it is still read', PIPED.fields['نوع ماده'], 'فلزی');
+
+// ── dead links in the field VALUES: 39 of the 131 targets the 2012 import wrote
+//    are red and one is a disambiguation page, and a red table cell raises nothing ──
+eq('a red target is re-pointed, display text kept',
+   resolveLinks('[[رسوبی]]'), '[[سنگ رسوبی|رسوبی]]');
+eq('a dab target is re-pointed to the right sense',
+   resolveLinks('[[دولومیت]]'), '[[دولومیت (سنگ)|دولومیت]]');
+eq('an unresolvable target loses the brackets, not the text',
+   resolveLinks('[[سرب و روی]]'), 'سرب و روی');
+eq('an unresolvable PIPED target keeps the DISPLAY text',
+   resolveLinks('[[سنگ تزئینی|سنگ‌های تزئینی]]'), 'سنگ‌های تزئینی');
+eq('a good target is untouched', resolveLinks('[[مس]]'), '[[مس]]');
+eq('a redirect target is untouched — blue and lands right',
+   resolveLinks('[[فلزی]]'), '[[فلزی]]');
+eq('several links in one value are each handled',
+   resolveLinks('[[رسوبی]] و [[سرب و روی]] و [[طلا]]'),
+   '[[سنگ رسوبی|رسوبی]] و سرب و روی و [[طلا]]');
+eq('plain text is untouched', resolveLinks('آهک ماسه‌ای'), 'آهک ماسه‌ای');
+eq('resolveLinks never drops a character of display text',
+   stripLinks(resolveLinks('[[رسوبی]] و [[سرب و روی]]')),
+   stripLinks('[[رسوبی]] و [[سرب و روی]]'));
+
+eq('linkTargets reads the target, not the label',
+   linkTargets('[[سنگ آهک|آهک]] و [[مارن]]'), ['سنگ آهک', 'مارن']);
+
+// Every key of LINK_MAP and every member of UNLINK is a target this task has
+// already decided about, so neither may ever be reported as unresolved.
+for (const t of [...Object.keys(LINK_MAP), ...UNLINK]) {
+  if (unresolvedLinks({ 'نام ماده': `[[${t}]]` }, new Set()).length) {
+    check(`«${t}» is handled, not reported unresolved`, false);
+  }
+}
+check('every known dead target is handled', true);
+eq('a target NOT in either table is reported',
+   unresolvedLinks({ 'نام ماده': '[[چیزی که نیست]]' }, new Set()), ['چیزی که نیست']);
+eq('a target the wiki says exists is accepted',
+   unresolvedLinks({ 'نام ماده': '[[مس]]' }, new Set(['مس'])), []);
+eq('the map-sheet column is not checked — it is unlinked anyway',
+   unresolvedLinks({ 'شهر': '[[پرنگ]]' }, new Set()), []);
+eq('a dead link in a NOTE field is reported too',
+   unresolvedLinks({ 'پتروگرافی': '[[چیزی که نیست]]' }, new Set()), ['چیزی که نیست']);
+
+eq('row() repairs the links it writes',
+   row('اندیس نمونه', parse(`{{جعبه اطلاعات اندیس‌های ایران
+| نام اندیس=نمونه
+| نام ماده=[[سرب و روی]]
+| ژنز=[[رسوبی]]
+}}`)),
+   '{{مدخل جدول اندیس‌ها\n| نام = نمونه\n| ماده = سرب و روی\n'
+   + '| ژنز = [[سنگ رسوبی|رسوبی]]\n}}');
+eq('note() repairs links too',
+   note({ 'پتروگرافی': '[[رسوبی]]' }), 'پتروگرافی: [[سنگ رسوبی|رسوبی]]');
+
+// ── a redirect is recognised, so the task never re-processes one ──
+check('redirect detected',
+      parse('#تغییرمسیر [[فهرست اندیس‌های معدنی استان اردبیل#بالا کوه]]').isRedirect);
+check('an article is not a redirect', !aq.isRedirect);
+check('«تغییر_مسیر» spelling detected',
+      parse('#تغییر_مسیر [[فهرست اندیس‌های معدنی استان اردبیل#بالا کوه]]').isRedirect);
+
+// ── the list page ──
+const page = list('اردبیل', [row('اندیس آقامیرا ۲', aq)]);
+check('list names its own province', page.includes("[[استان اردبیل]]'''"));
+check('list opens the sortable table', page.includes('{{بالای جدول اندیس‌ها}}'));
+check('list closes with the EXISTING closer', page.includes('{{پایین جدول اندیس‌ها}}'));
+check('list does NOT use the nonexistent ۲ closer', !page.includes('پایین جدول اندیس‌ها ۲'));
+check('list has a references section', page.includes('{{پانویس}}'));
+check('list is categorised with a sort key', page.includes('[[رده:فهرست‌های اندیس‌های ایران|اردبیل]]'));
+check('list explains the sheet column', page.includes('نه نام شهر'));
+check('list carries the navbox', page.includes('{{اندیس‌های ایران}}'));
+// The 2024 lists got this wrong: اردبیل's lead said آذربایجان شرقی.
+check('list does not name another province', !/استان (?!اردبیل)[^\]]*\]\]'''/.test(page));
+
+// ── the navbox: a province joins it only after its list is live ──
+const NB_ALL = ['آذربایجان شرقی', 'اردبیل', 'زنجان', 'قم'];
+const NB_NOW = `{{Navbox
+|name  = اندیس‌های ایران
+|list1 = 
+* [[فهرست اندیس‌های معدنی استان آذربایجان شرقی|آذربایجان شرقی]]
+* [[فهرست اندیس‌های معدنی استان اردبیل|اردبیل]]
+
+| below = فهرست استان‌های دیگر هنوز ساخته نشده است.
+}}`;
+const NB_NEXT = navboxWith(NB_NOW, 'زنجان', NB_ALL);
+check('navbox keeps the provinces already listed',
+      NB_NEXT.includes('استان اردبیل|اردبیل]]')
+      && NB_NEXT.includes('استان آذربایجان شرقی|آذربایجان شرقی]]'));
+check('navbox gains the new province', NB_NEXT.includes('استان زنجان|زنجان]]'));
+check('navbox does NOT gain one whose list is not built',
+      !NB_NEXT.includes('استان قم|قم]]'));
+check('navbox links the real «…معدنی…» titles, not the pre-2024 ones',
+      !/\[\[فهرست اندیس‌های استان /.test(NB_NEXT));
+check('navbox keeps the «others not built yet» note while any are missing',
+      NB_NEXT.includes('هنوز ساخته نشده'));
+check('navbox drops that note once every province is listed',
+      !navboxWith(NB_NEXT, 'قم', NB_ALL).includes('هنوز ساخته نشده'));
+check('navbox title link is not the red «فهرست فهرست‌ها» page',
+      !NB_NEXT.includes('فهرست فهرست‌های اندیس‌های ایران'));
+eq('navbox is idempotent', navboxWith(NB_NEXT, 'زنجان', NB_ALL), NB_NEXT);
+
+if (failures) { console.error(`\n${failures} آزمون ناموفق`); process.exit(1); }
+console.log('\nهمهٔ آزمون‌ها موفق');

@@ -34,6 +34,7 @@ import { infoboxValuesTask } from './tasks/task-20/infobox-values.js';
 import { isbnCleanupTask } from './tasks/task-22/isbn-cleanup.js';
 import { deorphanTask } from './tasks/task-23/deorphan.js';
 import { translationNoticeTask } from './tasks/task-24/translation-notice.js';
+import { andisMergeTask } from './tasks/task-25/andis-merge.js';
 
 const TASKS: Record<string, BotTask> = {
   [useDmyDatesTask.id]: useDmyDatesTask,
@@ -57,6 +58,7 @@ const TASKS: Record<string, BotTask> = {
   [isbnCleanupTask.id]: isbnCleanupTask,
   [deorphanTask.id]: deorphanTask,
   [translationNoticeTask.id]: translationNoticeTask,
+  [andisMergeTask.id]: andisMergeTask,
 };
 
 function parseArgs(argv: string[]) {
