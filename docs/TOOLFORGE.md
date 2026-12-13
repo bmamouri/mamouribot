@@ -185,6 +185,7 @@ A new name there is the only sign that something started reading a secret.
 | `pl-full` | ۱۸ | `15 * * * *` | `./task-18-portal-links/run.sh --live --limit 150 --delay 5` |
 | `isbn-weekly` | ۲۲ | `40 7 * * 1` | `./task-22-isbn/run.sh --live --limit 500 --delay 15` |
 | `tn-hourly` | ۲۴ | `55 * * * *` | `./task-24-translation-notice/run.sh --live --limit 60 --delay 15` |
+| `andis-hourly` | ۲۵ | `35 * * * *` | `./task-25-andis-merge/run.sh --live --limit 40 --delay 20` (a backlog drain — delete it when the log says «هیچ استانی برای ادغام نماند») |
 
 The ones with a `run.sh` are defined in `toolforge/task-NN-*/jobs.yaml`, except
 `cite-params-hourly`. That job and the last four rows were created by hand with
@@ -214,6 +215,7 @@ These have no schedule. They are the check, dry-run and trial steps for each tas
 | ۲۰ | `t20-census`, `t20-nav-census`, `t20-attested`, `t20-check`, `t20-dry`, `t20-first` |
 | ۲۲ | `isbn-check`, `isbn-dry`, `isbn-first`, `isbn-backlog`, `isbn-ismn` |
 | ۲۴ | `translation-notice-check`, `translation-notice-dry`, `translation-notice-trial` (historical `--as-me` run), `tn-first` |
+| ۲۵ | `andis-check`, `andis-dry` (زنجان and قم were done from the operator's machine as the trial, before the job existed) |
 
 `--check` tests the credentials, the bot flag and the stop page, and makes no edits. A run
 without `--live` is a dry run.

@@ -1,0 +1,64 @@
+# وظیفهٔ ۲۵ — ادغام مقاله‌های اندیس در فهرست اندیس‌های معدنی هر استان.
+#
+# APPROVED ۱۳ دسامبر ۲۰۲۶ by Huji:
+# ویکی‌پدیا:سیاست ربات‌رانی/درخواست مجوز/MamouriBot/وظیفه ۲۵
+# Executing ویکی‌پدیا:نظرخواهی برای حذف/اندیس‌های ایران (۱۳۹۷).
+#
+# WORK LEFT: ~2,960 articles over 26 provinces. Full notes in docs/task-25-andis-merge.md.
+#
+# ONE PROVINCE PER RUN, and within it the LIST is created and verified before any of its
+# articles is redirected. A run that is cut short mid-province is safe — the list is
+# already live and every redirect written points into it — and the next run picks the
+# province back up, because getTargets() chooses the first province with work left.
+#
+# SIZE THE BATCH TO FINISH. Not for politeness: every Toolforge cronjob has
+# concurrencyPolicy=Forbid, so a run still going when the next is due is SKIPPED, not
+# queued, and `--delay` is a FLOOR that Pacer multiplies by the number of this tool's
+# concurrently running jobs. Task 24 asked for 15s and got 41-66s. So budget
+# `limit × delay × 3`:
+#
+#   100 × 20s × 3 ≈ 100 min   OVERRUNS an hourly slot
+#    60 × 20s × 3 ≈  60 min   borderline
+#    40 × 20s × 3 ≈  40 min   fits
+#
+# 40 per run at :35 past, ~960/day, so the remaining ~2,960 take about three days. The two
+# biggest provinces (کرمان 407, سیستان و بلوچستان 405) come last by design: by the time they
+# are reached the shape is proven, and a 460-row list may want splitting per شهرستان.
+#
+# WHEN THE WORK RUNS OUT the task logs «هیچ استانی برای ادغام نماند» and exits clean. Delete
+# the job then — it is a backlog drain, not a standing watcher, and nothing refills it.
+#
+# زنجان (۲۰) and قم (۲۲) were done from the operator's machine on ۱۳ دسامبر ۲۰۲۶ before this
+# job existed, as the trial the request promised; their diffs are in the task's report page.
+#
+# ⚠️ `toolforge jobs load` SYNCS — it deletes scheduled jobs absent from the file it is
+# given, including every other task's jobs. Use `toolforge jobs run` / `delete` per job.
+---
+- name: andis-check
+  command: ./task-25-andis-merge/run.sh --check
+  image: node20
+  mem: 512Mi
+  emails: onfailure
+  filelog-stdout: logs/andis-check.out
+  filelog-stderr: logs/andis-check.err
+
+- name: andis-dry
+  command: ./task-25-andis-merge/run.sh --limit 5
+  image: node20
+  mem: 1Gi
+  emails: onfailure
+  filelog-stdout: logs/andis-dry.out
+  filelog-stderr: logs/andis-dry.err
+
+# The approved standing job. Minute 35 keeps it clear of the other hourly jobs
+# (pl-full :15, cite-params-hourly :25, tx-hourly :45, tn-hourly :55) and of the
+# */10 and */15 watchers.
+- name: andis-hourly
+  command: ./task-25-andis-merge/run.sh --live --limit 40 --delay 20
+  image: node20
+  mem: 1Gi
+  schedule: "35 * * * *"
+  retry: 0
+  emails: onfailure
+  filelog-stdout: logs/andis-hourly.out
+  filelog-stderr: logs/andis-hourly.err
