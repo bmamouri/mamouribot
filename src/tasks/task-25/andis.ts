@@ -95,6 +95,10 @@ export const LINK_MAP: Record<string, string> = {
   'زغالسنگ': 'زغال‌سنگ',
   'ریوداسیت': 'داسیت',
   'سولفات کلسیم': 'گچ',
+  // A misspelling of مگنتیت, not a different mineral: both articles that link it
+  // give «مگنتیت» as their own نوع کانه. Re-pointed rather than unlinked, because a
+  // correct blue link serves the reader better than bare text.
+  'منیتیت': 'مگنتیت',
 };
 
 /**
@@ -104,7 +108,7 @@ export const LINK_MAP: Record<string, string> = {
  */
 export const UNLINK: ReadonlySet<string> = new Set([
   'سرب و روی', 'سنگ تزئینی', 'چندفلزی', 'صدف آهکی', 'پلی متال',
-  'سرب ومس', 'مواد اولیه سیمان', 'کانیهای سولفیدی', 'منیتیت', 'قلع وتنگستن',
+  'سرب ومس', 'مواد اولیه سیمان', 'کانیهای سولفیدی', 'قلع وتنگستن',
   'عناصر فلزی', 'باکنتاکت، ماسه سنگ، آهک', 'آهک مارنی', 'آناتاس',
   'مونت موریلونیت', 'مس و منگنز', 'مس و سرب', 'مارن آهکی', 'لوکوکسن',
   'سیلیکات آلومینا', 'سیلت استون و توده‌های آذرین همراه با کانی مالاکیت وآزوریت',
@@ -233,6 +237,22 @@ export function stripLinks(v: string): string {
 const ZWNJ_SUFFIX = /(\S) (ای|ها|های|هایی|تر|ترین|شده|نشده|اند)(?=$|[\s،؛.()\]|])/g;
 
 /**
+ * «غیر فعال» → «غیرفعال»: joined outright, with NO ZWNJ.
+ *
+ * `وضعیت_لرزه` holds «غیر فعال» in 1,450 articles and «غیرفعال» in 130 — one word,
+ * one meaning, two spellings. That is not merely untidy: the column is SORTABLE, so
+ * the two spellings sort as different values and a reader sorting by لرزه‌خیزی gets
+ * the inactive اندیس‌ها in two blocks with the active ones in between.
+ *
+ * Joined, not ZWNJ-ed, and fa.wikipedia's own article titles are the evidence:
+ * غیرنظامی, غیردولتی, غیرقانونی are all written solid. «غیر» is a bound prefix here,
+ * unlike the suffixes above which take a ZWNJ — which is why this is a separate rule
+ * with a separate replacement, and why the test asserts the two spellings end up
+ * byte-identical rather than merely both "fixed".
+ */
+const GHEYR = /(^|[\s،؛(\]|])غیر (\S)/g;
+
+/**
  * A value with its missing ZWNJs restored: «توده ای» → «توده‌ای».
  *
  * Runs on the DISPLAY text only; a link target is left exactly as written, because
@@ -243,7 +263,10 @@ export function fixZwnj(v: string): string {
   const fix = (s: string) => {
     let out = s, prev;
     // Twice over: «لایه ها ی» style chains overlap, and one pass leaves the second.
-    do { prev = out; out = out.replace(ZWNJ_SUFFIX, '$1\u200c$2'); } while (out !== prev);
+    do {
+      prev = out;
+      out = out.replace(ZWNJ_SUFFIX, '$1\u200c$2').replace(GHEYR, '$1غیر$2');
+    } while (out !== prev);
     return out;
   };
   const parts = (v || '').split(/(\[\[[^\]]*\]\])/);

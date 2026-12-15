@@ -272,6 +272,18 @@ eq('text around a link is fixed', fixZwnj('توده ای از [[مس]] لایه 
 check('row() repairs orthography in the note too',
       note({ 'توضیحات_سنگ': 'در نمونه گزارش شده' }).includes('گزارش\u200cشده'));
 
+// «غیر» is a bound prefix and joins SOLID — no ZWNJ. fa's own titles are the
+// evidence: غیرنظامی, غیردولتی, غیرقانونی. The payoff is sorting: وضعیت_لرزه is
+// «غیر فعال» in 1,450 articles and «غیرفعال» in 130, and the column is sortable, so
+// two spellings split one value into two blocks with the active rows in between.
+eq('غیر joins the word after it', fixZwnj('غیر فعال'), 'غیرفعال');
+eq('…so the two spellings become the SAME string', fixZwnj('غیر فعال'), fixZwnj('غیرفعال'));
+eq('no ZWNJ is inserted', fixZwnj('غیر فعال').includes('\u200c'), false);
+eq('غیر mid-value too', fixZwnj('وضعیت: غیر فعال'), 'وضعیت: غیرفعال');
+eq('غیر فلزی, the other one that differed', fixZwnj('غیر فلزی'), 'غیرفلزی');
+eq('a trailing غیر joins nothing', fixZwnj('غیر'), 'غیر');
+eq('a link target keeps its spacing', fixZwnj('[[غیر فلزی]]'), '[[غیر فلزی]]');
+
 const typeRow = (andis: string, madde: string) =>
   row('اندیس نمونه', parse(`{{جعبه اطلاعات اندیس‌های ایران
 | نام اندیس=نمونه
