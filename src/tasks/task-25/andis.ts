@@ -393,6 +393,32 @@ export const LIST_REF =
  * `rows` must already be in the order they should appear; the caller sorts, because
  * sorting Persian correctly needs a collator and this module stays pure.
  */
+/**
+ * Every `{{مدخل جدول اندیس‌ها}}` call in a list, keyed by its `نام`.
+ *
+ * A province that mixes 2024 redirects with articles still to merge has to recover
+ * the redirects' rows from the list already on the wiki, or their anchors die. That
+ * used to be one regex per name:
+ *
+ *     /\{\{مدخل جدول اندیس‌ها[\s\S]*?\|\s*نام\s*=\s*NAME\s*[\s\S]*?\n\}\}/
+ *
+ * `[\s\S]*?` is lazy, but the match still STARTS at the first `{{مدخل` on the page.
+ * Asking for the 26th row therefore returned rows 1–26 concatenated — the entire
+ * table as a single "row" — and the plan built from it was 3,325 lines for a
+ * 292-line list, every earlier row duplicated once per later name.
+ *
+ * Splitting the rows apart first cannot do that: a row is bounded by its own braces
+ * before any name is compared.
+ */
+export function rowsByName(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of (text || '').matchAll(/\{\{مدخل جدول اندیس‌ها\n(?:\|[^\n]*\n)+\}\}/g)) {
+    const name = /\|\s*نام\s*=\s*([^\n|]+)/.exec(m[0])?.[1]?.trim();
+    if (name && !out.has(name)) out.set(name, m[0]);
+  }
+  return out;
+}
+
 export function list(province: string, rows: string[]): string {
   return [
     `این صفحه حاوی '''فهرست اندیس‌های معدنی [[استان ${province}]]''' است.${LIST_REF}`,

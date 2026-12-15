@@ -8,8 +8,8 @@
  */
 import {
   anchorFor, fixZwnj, linkTargets, list, nameClash, navboxWith, normName, note,
-  orphanFields, parse, parseInfobox, redirect, resolveLinks, row, stripLinks,
-  unresolvedLinks, COLUMNS, LINK_MAP, NOTE_FIELDS, UNLINK,
+  orphanFields, parse, parseInfobox, redirect, resolveLinks, row, rowsByName,
+  stripLinks, unresolvedLinks, COLUMNS, LINK_MAP, NOTE_FIELDS, UNLINK,
 } from './andis.js';
 
 let failures = 0;
@@ -313,6 +313,29 @@ check('navbox drops that note once every province is listed',
 check('navbox title link is not the red «فهرست فهرست‌ها» page',
       !NB_NEXT.includes('فهرست فهرست‌های اندیس‌های ایران'));
 eq('navbox is idempotent', navboxWith(NB_NEXT, 'زنجان', NB_ALL), NB_NEXT);
+
+// ── recovering a 2024 redirect's row from the list already on the wiki ──
+// The regex this replaced started at the FIRST «{{مدخل» on the page however late
+// the wanted name appeared, so asking for the last row handed back the whole table.
+const BUILT = list('تهران', [
+  '{{مدخل جدول اندیس‌ها\n| نام = الهیار\n| ماده = [[گرانیت]]\n}}',
+  '{{مدخل جدول اندیس‌ها\n| نام = بادرود\n| ماده = [[سنگ آهک]]\n}}',
+  '{{مدخل جدول اندیس‌ها\n| نام = جناسک\n| ماده = [[مس]]\n}}',
+]);
+const BY_NAME = rowsByName(BUILT);
+eq('every row is found', BY_NAME.size, 3);
+check('a row is just itself', BY_NAME.get('جناسک') ===
+      '{{مدخل جدول اندیس‌ها\n| نام = جناسک\n| ماده = [[مس]]\n}}');
+check('the LAST row does not drag the earlier ones in with it',
+      !BY_NAME.get('جناسک')!.includes('الهیار')
+      && !BY_NAME.get('جناسک')!.includes('بادرود'));
+check('a middle row does not drag the first one in either',
+      !BY_NAME.get('بادرود')!.includes('الهیار'));
+eq('exactly one template call per row',
+   [...BY_NAME.values()].every(r => r.split('مدخل جدول').length === 2), true);
+check('a name that is not there is absent, not approximated',
+      BY_NAME.get('هرانده') === undefined);
+eq('empty text yields nothing', rowsByName('').size, 0);
 
 if (failures) { console.error(`\n${failures} آزمون ناموفق`); process.exit(1); }
 console.log('\nهمهٔ آزمون‌ها موفق');

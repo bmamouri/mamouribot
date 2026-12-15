@@ -25,8 +25,8 @@ import type { Bot, BotTask } from '../../core.js';
 import { checkWikitext } from '../../lib/gates.js';
 import {
   anchorFor, fixZwnj, list, listTitleFor, nameClash, navboxWith, normName,
-  orphanFields, parse, redirect, resolveLinks, row, sameType, stripLinks,
-  unresolvedLinks, COLUMNS, NAVBOX, NOTE_FIELDS, type Parsed,
+  orphanFields, parse, redirect, resolveLinks, row, rowsByName, sameType,
+  stripLinks, unresolvedLinks, COLUMNS, NAVBOX, NOTE_FIELDS, type Parsed,
 } from './andis.js';
 
 /** Provinces with their own category, in the order the task works them. */
@@ -139,6 +139,56 @@ function anchorIds(html: string): Set<string> {
 
 /** A row name as MediaWiki renders it into an `id`: spaces become underscores. */
 const anchorId = (name: string) => name.replace(/ /g, '_');
+
+
+
+/**
+ * The live list's rendered HTML, once the list really is live.
+ *
+ * An article's verify asks whether the anchor it is about to point at exists in the
+ * saved list. The core prepares PREFETCH=8 titles AHEAD of the writer, so the first
+ * eight articles of a province asked that question while the list was still queued
+ * for its own write, read the pre-save page, and were refused for an anchor that
+ * appeared seconds later. The refusal is sticky — the title goes to `deferred` —
+ * so the province then reported «8 معوق، 0 پردازش» every hour forever. 8 of تهران's
+ * 26 died that way and the 18 written immediately after did not: the shape of a
+ * race, not of bad data. آذربایجان غربی's «لنگر … در فهرست زنده نیست» refusals were
+ * the same thing.
+ *
+ * So this is a barrier, not a cache. It waits until the live wikitext IS the text
+ * the plan is publishing, then renders that and holds the result for the rest of
+ * the run — every article in the province verifies against the same page, so one
+ * read is also all that is needed.
+ */
+const LIST_HTML = new Map<string, string>();
+
+async function liveListHtml(bot: Bot, listTitle: string): Promise<string> {
+  const held = LIST_HTML.get(listTitle);
+  if (held !== undefined) return held;
+
+  const plan = PLAN.get(listTitle);
+  const want = plan?.kind === 'list' ? plan.text.trim() : '';
+  // Up to ~2 minutes. If the list still has not landed, fall through and judge the
+  // page as it stands rather than refusing outright: a list a human has edited since
+  // the plan was built will never be byte-equal, and must not make the task refuse
+  // the whole province. The anchor check below is the real verdict either way.
+  for (let attempt = 0; want && attempt < 12; attempt++) {
+    const r = await bot.apiGet({
+      action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main',
+      titles: listTitle, formatversion: '2',
+    });
+    const live: string = r.query?.pages?.[0]?.revisions?.[0]?.slots?.main?.content ?? '';
+    if (live.trim() === want) break;
+    await new Promise(r => setTimeout(r, 10_000));
+  }
+
+  const d = await bot.apiGet({
+    action: 'parse', page: listTitle, prop: 'text', disablelimitreport: '1',
+  });
+  const html: string = d.parse?.text ?? '';
+  if (html) LIST_HTML.set(listTitle, html);
+  return html;
+}
 
 /** The fields a row undertakes to carry, and so the ones `verify` holds it to. */
 const CARRIED = [...COLUMNS.map(c => c.param), ...NOTE_FIELDS];
@@ -267,11 +317,11 @@ export const andisMergeTask: BotTask = {
       .filter(([, t]) => parse(t).isRedirect)
       .map(([t]) => anchorFor(t));
     const existingText = existing.get(listTitle) ?? '';
+    const existingRows = rowsByName(existingText);
     for (const anchor of already) {
       if (rows.some(r => r.name === anchor)) continue;
-      const m = new RegExp(`\\{\\{مدخل جدول اندیس‌ها[\\s\\S]*?\\|\\s*نام\\s*=\\s*${
-        anchor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[\\s\\S]*?\\n\\}\\}`).exec(existingText);
-      if (m) rows.push({ name: anchor, text: resolveLinks(m[0]) });
+      const found = existingRows.get(anchor);
+      if (found) rows.push({ name: anchor, text: resolveLinks(found) });
       else REFUSED.push({ title: `اندیس ${anchor}`, why: 'تغییرمسیر ۲۰۲۴ است و ردیفش در فهرست پیدا نشد' });
     }
 
@@ -344,10 +394,7 @@ export const andisMergeTask: BotTask = {
     // Read the LIVE list, not the plan: this is what the redirect will resolve against.
     const anchor = anchorFor(title);
     const listTitle = listTitleFor(plan.province);
-    const d = await bot.apiGet({
-      action: 'parse', page: listTitle, prop: 'text', disablelimitreport: '1',
-    });
-    const html: string = d.parse?.text ?? '';
+    const html = await liveListHtml(bot, listTitle);
     if (!anchorIds(html).has(anchorId(anchor))) {
       return { ok: false, detail: `لنگر «${anchor}» در فهرست زنده نیست` };
     }
