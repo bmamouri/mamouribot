@@ -321,6 +321,28 @@ export function unresolvedLinks(fields: Record<string, string>, known: ReadonlyS
 }
 
 /** Normalised for comparing two Persian names: ZWNJ, spacing, ي/ك, diacritics. */
+/**
+ * The text a reader sees, from a parse's HTML: tags out, entities back.
+ *
+ * Needed because a rendered value is not a contiguous string once any part of it is
+ * linked. The row writes «کائولینیت - هیدرو میکا - [[کبالت]]» and the page returns
+ * «کائولینیت - هیدرو میکا - <a href="/wiki/…" title="کبالت">کبالت</a>», so a search
+ * for the value in raw HTML fails on an anchor tag sitting in the middle of it —
+ * reporting data loss for a value that is present, correct, and plainly visible.
+ *
+ * `<style>` is removed whole and first: TemplateStyles is inlined into the page, and
+ * its rule text would otherwise count as content that a search could match.
+ */
+export function htmlText(html: string): string {
+  return (html || '')
+    .replace(/<style[\s\S]*?<\/style>/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(+d))
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
+}
+
 export function normName(s: string): string {
   return (s || '')
     .replace(/\u200c/g, '')

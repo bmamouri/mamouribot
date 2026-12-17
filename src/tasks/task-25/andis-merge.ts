@@ -24,9 +24,10 @@
 import type { Bot, BotTask } from '../../core.js';
 import { checkWikitext } from '../../lib/gates.js';
 import {
-  anchorFor, fixZwnj, list, listTitleFor, nameClash, navboxWith, normName,
-  orphanFields, parse, redirect, resolveLinks, row, rowsByName, sameType,
-  stripLinks, unresolvedLinks, COLUMNS, NAVBOX, NOTE_FIELDS, type Parsed,
+  anchorFor, fixZwnj, htmlText, list, listTitleFor, nameClash, navboxWith,
+  normName, orphanFields, parse, redirect, resolveLinks, row, rowsByName,
+  sameType, stripLinks, unresolvedLinks, COLUMNS, NAVBOX, NOTE_FIELDS,
+  type Parsed,
 } from './andis.js';
 
 /** Provinces with their own category, in the order the task works them. */
@@ -139,6 +140,8 @@ function anchorIds(html: string): Set<string> {
 
 /** A row name as MediaWiki renders it into an `id`: spaces become underscores. */
 const anchorId = (name: string) => name.replace(/ /g, '_');
+
+
 
 
 
@@ -409,7 +412,13 @@ export const andisMergeTask: BotTask = {
     // deliberately normalised cell reports a loss that did not happen — it refused
     // 12 of آذربایجان غربی's articles over «غیر فلزی» vs «غیرفلزی», a difference the
     // row itself introduced on purpose.
-    const rendered = normName(html);
+    // The rendered TEXT, with the tags taken out. Comparing against raw HTML cannot
+    // match any value that contains a link: the row writes
+    // «کائولینیت - هیدرو میکا - [[کبالت]]», the page renders
+    // «کائولینیت - هیدرو میکا - <a href="/wiki/…">کبالت</a>», and the anchor tag sits
+    // in the middle of the very string being searched for. گلیداغ was refused for a
+    // value that was on the page, correct, and plainly visible to a reader.
+    const rendered = normName(htmlText(html));
     const lost: string[] = [];
     for (const k of CARRIED) {
       const v = plan.parsed.fields[k];

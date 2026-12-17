@@ -7,9 +7,10 @@
  * that differs from the title by one ZWNJ.
  */
 import {
-  anchorFor, fixZwnj, linkTargets, list, nameClash, navboxWith, normName, note,
-  orphanFields, parse, parseInfobox, redirect, resolveLinks, row, rowsByName,
-  stripLinks, unresolvedLinks, COLUMNS, LINK_MAP, NOTE_FIELDS, UNLINK,
+  anchorFor, fixZwnj, htmlText, linkTargets, list, nameClash, navboxWith,
+  normName, note, orphanFields, parse, parseInfobox, redirect, resolveLinks,
+  row, rowsByName, stripLinks, unresolvedLinks, COLUMNS, LINK_MAP, NOTE_FIELDS,
+  UNLINK,
 } from './andis.js';
 
 let failures = 0;
@@ -348,6 +349,26 @@ eq('exactly one template call per row',
 check('a name that is not there is absent, not approximated',
       BY_NAME.get('هرانده') === undefined);
 eq('empty text yields nothing', rowsByName('').size, 0);
+
+// ── verify compares against rendered TEXT, not raw HTML ──
+// A value is not a contiguous string in the HTML once any part of it is linked, so
+// searching the markup refuses a value that is present and correct. گلیداغ was
+// deferred every run over «کائولینیت - هیدرو میکا - [[کبالت]]».
+const CELL = 'کائولینیت - هیدرو میکا - <a href="/wiki/%DA%A9" title="کبالت">کبالت</a>';
+const WANT = 'کائولینیت - هیدرو میکا - کبالت';
+check('a linked value is NOT findable in raw HTML',
+      !normName(CELL).includes(normName(WANT)));
+check('…but is once the tags are out',
+      normName(htmlText(CELL)).includes(normName(WANT)));
+eq('tags go, text stays', htmlText('<td>آهک</td>'), 'آهک');
+eq('entities come back', htmlText('<td>A&amp;B</td>'), 'A&B');
+eq('a numeric entity too', htmlText('&#1705;'), 'ک');
+// TemplateStyles is inlined into every parse; its rule text is not page content.
+check('an inlined stylesheet is not treated as content',
+      !htmlText('<style>.andis-wrap td{word-break:normal}</style><td>مس</td>')
+        .includes('word-break'));
+eq('…and the real cell survives it',
+   htmlText('<style>.x{color:red}</style><td>مس</td>'), 'مس');
 
 if (failures) { console.error(`\n${failures} آزمون ناموفق`); process.exit(1); }
 console.log('\nهمهٔ آزمون‌ها موفق');
