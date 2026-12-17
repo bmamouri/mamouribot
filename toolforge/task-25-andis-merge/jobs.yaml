@@ -17,13 +17,24 @@
 # concurrently running jobs. Task 24 asked for 15s and got 41-66s. So budget
 # `limit × delay × 3`:
 #
-#   100 × 20s × 3 ≈ 100 min   OVERRUNS an hourly slot
-#    60 × 20s × 3 ≈  60 min   borderline
-#    40 × 20s × 3 ≈  40 min   fits
+#   120 × 10s × 3 ≈ 60 min   borderline
+#   100 × 10s × 3 ≈ 50 min   fits
 #
-# 40 per run at :35 past, ~960/day, so the remaining ~2,960 take about three days. The two
-# biggest provinces (کرمان 407, سیستان و بلوچستان 405) come last by design: by the time they
-# are reached the shape is proven, and a 460-row list may want splitting per شهرستان.
+# 10s is the floor every other approved task here uses (tasks 1,3,4,5,7,8,9 run at 10-15s)
+# and وپ:سیاست ربات‌رانی names five seconds as a sufficient gap, so 20s was caution, not a
+# commitment: the request promises no rate. The measured cost per article is ~3 reads and
+# one write, and the observed gaps on this job were 57-87s against a 20s floor — i.e. the
+# multiplier, not the floor, is what paces it. Halving the floor and raising the batch
+# keeps each run inside its slot while roughly doubling throughput.
+#
+# 100 per run at :35 past, ~2,400/day, so the remaining ~2,590 take about two days (was
+# three at 40/run). Run it hourly and it drains; nothing refills it.
+#
+# The two biggest provinces (کرمان 407, سیستان و بلوچستان 405) come last by design: by the
+# time they are reached the shape is proven. A per-شهرستان split was considered and
+# REJECTED — `شهرستان` is populated in 1 of کرمان's 407 articles, 0 of سیستان's 405 — and a
+# synthetic 460-row list renders at 60% of the parser include limit and sorts in 26ms, so
+# one list per province holds. خراسان still splits three ways, on map-sheet coordinate.
 #
 # WHEN THE WORK RUNS OUT the task logs «هیچ استانی برای ادغام نماند» and exits clean. Delete
 # the job then — it is a backlog drain, not a standing watcher, and nothing refills it.
@@ -54,7 +65,7 @@
 # (pl-full :15, cite-params-hourly :25, tx-hourly :45, tn-hourly :55) and of the
 # */10 and */15 watchers.
 - name: andis-hourly
-  command: ./task-25-andis-merge/run.sh --live --limit 40 --delay 20
+  command: ./task-25-andis-merge/run.sh --live --limit 100 --delay 10
   image: node20
   mem: 1Gi
   schedule: "35 * * * *"
