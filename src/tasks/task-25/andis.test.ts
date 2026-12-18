@@ -350,6 +350,30 @@ check('a name that is not there is absent, not approximated',
       BY_NAME.get('هرانده') === undefined);
 eq('empty text yields nothing', rowsByName('').size, 0);
 
+// ── a different infobox is unmergeable, and must not look like work left ──
+// اندیس آبلو carries {{جعبه اطلاعات معدن‌های ایران}}, so parse() finds no fields
+// and the merge loop refuses it forever. A province picker that asks only «is
+// this a redirect?» keeps choosing that province, returns no targets, and exits
+// 0 — مازندران repeated that hourly for a day while 2,668 articles waited behind
+// it. The picker must ask what the merge loop asks: are there FIELDS?
+const OTHER_INFOBOX = `{{جعبه اطلاعات معدن‌های ایران
+| عنوان = آبلو
+|استان =مازندران
+| نام ماده=سنگ آهک
+}}
+
+'''آبلو''' معدنی در نزدیکی روستای [[آبلو]] است.`;
+check('a non-redirect article can still be unmergeable',
+      !parse(OTHER_INFOBOX).isRedirect);
+eq('a different infobox yields no fields',
+   Object.keys(parse(OTHER_INFOBOX).fields).length, 0);
+check('…while the اندیس infobox does yield fields',
+      Object.keys(parse(`{{جعبه اطلاعات اندیس‌های ایران
+| عنوان = آبلو
+|استان =استان مازندران
+| نام ماده=[[سنگ آهک]]
+}}`).fields).length > 0);
+
 // ── verify compares against rendered TEXT, not raw HTML ──
 // A value is not a contiguous string in the HTML once any part of it is linked, so
 // searching the markup refuses a value that is present and correct. گلیداغ was

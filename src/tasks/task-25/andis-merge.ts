@@ -56,6 +56,8 @@ export const REPORT_PAGE = 'کاربر:MamouriBot/وظیفه ۲۵/گزارش';
 const PLAN = new Map<string, { kind: 'list'; province: string; text: string }
                            | { kind: 'redirect'; province: string; parsed: Parsed }>();
 const REFUSED: { title: string; why: string }[] = [];
+/** Unmergeable leftovers in provinces the picker passed over, for the report. */
+const SKIPPED: { title: string; why: string }[] = [];
 const CLASHES: { title: string; names: string[] }[] = [];
 let province = '';
 
@@ -90,6 +92,39 @@ async function contents(bot: Bot, titles: string[]): Promise<Map<string, string>
     }
   }
   return out;
+}
+
+/**
+ * Whether a province still holds an article this task can actually merge.
+ *
+ * The test has to match the merge loop's, not merely "is not a redirect": an
+ * article with a different infobox is permanently unmergeable, and treating it as
+ * work left parks the task on that province forever. See the picker in
+ * getTargets() for what that cost.
+ *
+ * Deliberately not checked here: orphan fields and dead links. Those ARE work —
+ * the answer is a LINK_MAP entry or a new column, and the report must keep naming
+ * them — so a province holding only those should still be selected, reach the
+ * merge loop, and refuse there where the reason is recorded.
+ */
+async function hasMergeableWork(bot: Bot, p: string): Promise<boolean> {
+  const members = (await categoryMembers(bot, `رده:اندیس‌های استان ${p}`))
+    .filter(t => !t.startsWith('الگو:') && !EXCLUDE.has(t));
+  const texts = await contents(bot, members);
+  const stuck: string[] = [];
+  for (const [title, text] of texts) {
+    const parsed = parse(text);
+    if (parsed.isRedirect) continue;
+    if (Object.keys(parsed.fields).length) return true;
+    stuck.push(title);
+  }
+  // Passed over, so nothing else in this run will mention it. Carry it into the
+  // report from here, or skipping quietly turns a visible stall into an invisible
+  // one — the province drops off the task's radar with articles still unmerged.
+  for (const title of stuck) {
+    SKIPPED.push({ title, why: `جعبهٔ اطلاعات اندیس ندارد (استان ${p})` });
+  }
+  return false;
 }
 
 /** Persian-aware sort, so the table reads in alphabetical order. */
@@ -243,7 +278,7 @@ export const andisMergeTask: BotTask = {
     + 'به لنگر ردیف خودش در آن فهرست، پیرو نظرخواهی ۱۳۹۷.',
 
   async getTargets(bot: Bot): Promise<string[]> {
-    PLAN.clear(); REFUSED.length = 0; CLASHES.length = 0;
+    PLAN.clear(); REFUSED.length = 0; CLASHES.length = 0; SKIPPED.length = 0;
     // runTask() calls getTargets() BEFORE the first write, so without this every
     // read below goes out anonymous at 200 req/min shared across the machine, and
     // a 400-article province trips HTTP 429 before a single edit.
@@ -252,11 +287,26 @@ export const andisMergeTask: BotTask = {
 
     province = process.env.TARGET_PROVINCE?.trim() || '';
     if (!province) {
-      // Pick the first province that still has articles to merge.
+      // Pick the first province that still has articles this task CAN merge.
+      //
+      // "Not a redirect" is not the same question as "mergeable", and asking the
+      // looser one stalls the whole task: مازندران's 32 articles were all merged
+      // except اندیس آبلو, which carries {{جعبه اطلاعات معدن‌های ایران}} — a
+      // different infobox — so parse() finds no اندیس fields and the merge loop
+      // refuses it, every run. The picker kept choosing مازندران because the
+      // article is not a redirect, getTargets returned [] because nothing was
+      // mergeable, and the run exited 0 having done nothing. It repeated hourly
+      // for a day: 24 clean runs, «۰ پردازش», no province after مازندران ever
+      // looked at. A refusal here never reaches `deferred` either, since that is
+      // recorded per target and this province produced no targets.
+      //
+      // So apply the same test the merge loop applies — an اندیس infobox with at
+      // least one field — and a province whose leftovers can never be merged is
+      // passed over instead of blocking the ones behind it. The leftovers are
+      // still reported: mergeableTitles() names them, and they are the manual
+      // review queue, not a reason to stop.
       for (const p of PROVINCES) {
-        const members = await categoryMembers(bot, `رده:اندیس‌های استان ${p}`);
-        const texts = await contents(bot, members.filter(t => !t.startsWith('الگو:')));
-        if ([...texts.values()].some(t => !parse(t).isRedirect)) { province = p; break; }
+        if (await hasMergeableWork(bot, p)) { province = p; break; }
       }
     }
     if (!province) { console.log('  هیچ استانی برای ادغام نماند'); return []; }
@@ -439,13 +489,14 @@ export const andisMergeTask: BotTask = {
    */
   async report(bot: Bot, dryRun: boolean) {
     await addToNavbox(bot, dryRun);
-    if (!REFUSED.length && !CLASHES.length) return;
-    const lines = [`آخرین بررسی: استان ${province}.`, ''];
-    if (REFUSED.length) {
+    if (!REFUSED.length && !CLASHES.length && !SKIPPED.length) return;
+    const lines = [`آخرین بررسی: استان ${province || '—'}.`, ''];
+    const refused = [...REFUSED, ...SKIPPED];
+    if (refused.length) {
       lines.push('== کنارگذاشته‌شده‌ها ==',
         'این مقاله‌ها ادغام نشدند و نیاز به بررسی انسانی دارند.', '',
         '{| class="wikitable sortable"', '! مقاله !! دلیل');
-      for (const r of REFUSED) lines.push('|-', `| [[${r.title}]] || ${r.why}`);
+      for (const r of refused) lines.push('|-', `| [[${r.title}]] || ${r.why}`);
       lines.push('|}', '');
     }
     if (CLASHES.length) {
