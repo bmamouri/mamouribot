@@ -56,8 +56,11 @@ category created after the fact, enters the rotation on its own.
 `portal-scope.ts::portalCandidates()`:
 
 - every ns-0 member of `رده:‹portal›` (depth 0), plus
-- every ns-0 member of that category's **immediate** subcategories that pass **both** of
-  two independent filters (depth 1). No deeper descent.
+- every ns-0 member of that category's **immediate** subcategories that pass **both**
+  category filters (depth 1). No deeper descent.
+
+A depth-1 candidate then faces a third filter that judges the **article** rather than the
+category — see filter 3 below. Depth-0 candidates skip it.
 
 **Filter 1 — `isContainerCategory`.** The same KIND of exclusion `decade-scope.ts`
 already uses for people-by-birth/death-year and pure geographic/temporal containers
@@ -77,6 +80,56 @@ subcategories include `رده:کاتولیک` and `رده:مسیحیت`, which c
 all** connecting them to «تاریخ» — that is category-tree noise no exclude list can be
 complete against, because it isn't a describable *kind*, it's a mis-threaded tree.
 Filter 2 catches exactly that case, for free, with no list to maintain.
+
+**Filter 3 — `spansTooManyPeers`, on the ARTICLE (۲۰ دسامبر ۲۰۲۶).** Filters 1 and 2 both
+judge the *category*. Neither can see the case where the subcategory is a fine place to
+look and the article genuinely belongs to it, but the article's subject is **global** and
+the portal is merely one of many places it has a presence. `پشم‌چینی گوسفند` carries
+`رده:فرهنگ در انگلستان` and `رده:فرهنگ در بریتانیا` — translated straight from en's
+`Category:Culture of England` / `Culture of the United Kingdom`, which en applies to any
+practice with a tradition there — and collected both portal links, on an article whose
+only specific content is about Western Australia. en tags eight such countries; fa has
+portals for three of them.
+
+The filter takes the subcategory that put the article in scope, strips the portal's name
+out of it to get the **axis** (`رده:فرهنگ در بریتانیا` − `بریتانیا` → `فرهنگ در`), and
+counts how many peers the article claims along that same axis. **Three or more means the
+axis is not what the article is about.** Depth-0 members are never screened: the stem comes
+out empty, and fa's own naming convention is the one curation this task trusts absolutely.
+
+**It only counts on a *locative* axis, and that restriction is the whole filter.** Persian
+marks the distinction for free: `فرهنگ **در** بریتانیا` ("culture *in* Britain") says the
+subject merely has a presence there — the weak claim that must not earn a portal link —
+while `تاریخ بریتانیا` ("history *of* Britain"), `اقتصاد بریتانیا`, `شهرهای انگلستان`,
+`کتابخانه‌های بریتانیا` are genitive and assert full aboutness. `isLocativeAxis()` tests for
+a trailing `در`; a genitive axis gets no opinion from this filter at all.
+
+The first version skipped that test and counted peers on every axis. Audited live, it
+refused 13/165 `انگلستان` and 30/312 `بریتانیا` candidates — including `لندن`,
+`اقتصاد بریتانیا`, `کتابخانه بریتانیا`, `کمپانی هند شرقی بریتانیا` and `بیانیه بالفور`, all
+maximally British subjects. The cause: on a genitive axis the tails are not places at all
+(`شهرهای رودگذر`, `کتابخانه‌های ملی`, `سازمان‌های بنیان‌گذاری‌شده در ۱۹۴۸`), so "peers" counted
+descriptive buckets as rival countries. Every false positive sat on a genitive axis and both
+true positives on `فرهنگ در`, which is what makes the grammatical test the right cut.
+`peer-axis.test.ts` pins all six of those articles as regressions.
+
+*Why not just add `فرهنگ در` to `CONTAINER_EXCLUDE`.* Measured live, `درگاه:بریتانیا`
+draws 312 candidates from ~26 subcategories — `ارتش` (34), `امپراتوری` (33), `تاریخ` (31),
+`فرهنگ در` (27), `سیاست` (22), `علم و فناوری` (19), … — so a topic-name patch fixes one
+article, leaves 285 coming through the same door, and breaks the rule that the list names
+*kinds* and never topics.
+
+*Why the threshold is 3 and not 2.* Measured on all 28 articles in `رده:فرهنگ در بریتانیا`:
+only `پشم‌چینی گوسفند` (9 countries) and `پرورش گوسفند` (4) cross it — both of which the bot
+had **already** mislinked. `بانک هالیدی` (ایرلند + بریتانیا), `سه‌شنبه اعتراف` and
+`موسیقی راک` (آمریکا + بریتانیا) sit at 2 and stay candidates, because shared heritage
+between two countries is still a genuinely local subject. The other 23 are at 1.
+`PEER_AXIS_LIMIT` is an environment override.
+
+A filter-3 refusal is deliberately **not** written to the done-store. Unlike
+`missing`/`redirect`/`dab` it is a judgement about the article's *current* categories, and
+the store never expires — parking it forever would hide the article if those categories are
+later fixed. Re-screening costs nothing beyond the one request `cheapScreen()` already makes.
 
 ## The revert guard
 
@@ -179,9 +232,10 @@ depends on which of the four placements applied).
 ## Running it
 
 ```sh
-npx tsx src/tasks/task-18/portal-links.test.ts        # pure wikitext decision, offline
-npx tsx src/tasks/task-18/revert-guard.test.ts         # revert-action classifier, offline
-npx tsx src/tasks/task-18/rotation-state.test.ts       # round-robin math, offline
+npx tsx --test src/tasks/task-18/portal-links.test.ts   # pure wikitext decision, offline
+npx tsx --test src/tasks/task-18/revert-guard.test.ts   # revert-action classifier, offline
+npx tsx --test src/tasks/task-18/rotation-state.test.ts # round-robin math, offline
+npx tsx --test src/tasks/task-18/peer-axis.test.ts      # filter 3, offline (real category sets)
 
 npx tsx src/run.ts portal-links --limit 10             # dry run, no login, no writes
 npx tsx src/run.ts portal-links --live --limit 25 --delay 15   # live, as MamouriBot
@@ -217,7 +271,7 @@ done-stores) is `~/state/task-18/`, so a restart carries on the rotation where i
 | file | what |
 |---|---|
 | `src/tasks/task-18/portal-links-task.ts` | the task (`portal-links`): rotation, screening pipeline, `getTargets`/`transform`/`verify`/`report` |
-| `src/tasks/task-18/portal-scope.ts` | `discoverPortals()`, `portalCandidates()` — the scoping rule |
+| `src/tasks/task-18/portal-scope.ts` | `discoverPortals()`, `portalCandidates()` — the scoping rule, and `spansTooManyPeers()` (filter 3) |
 | `src/tasks/task-18/revert-guard.ts` | `portalWasRevertedHere()` — the permanent-exclusion check |
 | `src/tasks/task-18/rotation-state.ts` | the round-robin pointer and per-portal cursor, persisted |
 | `src/tasks/task-18/portal-done-store.ts` | per-portal done/rejected record |

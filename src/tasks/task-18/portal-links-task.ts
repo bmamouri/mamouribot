@@ -29,7 +29,10 @@
  * own per-portal done-store (portal-done-store.ts) carries the real idempotency.
  */
 import type { Bot, BotTask } from '../../core.js';
-import { discoverPortals, portalCandidates, isExcludedPortal, type PortalCandidate } from './portal-scope.js';
+import {
+  discoverPortals, portalCandidates, isExcludedPortal, spansTooManyPeers,
+  type PortalCandidate,
+} from './portal-scope.js';
 import { portalWasRevertedHere } from './revert-guard.js';
 import { loadRotation, saveRotation, rotationOrder, sliceFromCursor } from './rotation-state.js';
 import { loadDone, saveDone, isHumanRejected, type DoneRecord } from './portal-done-store.js';
@@ -60,15 +63,21 @@ async function portalAliases(bot: Bot, portal: string): Promise<string[]> {
     .map((x: { title: string }) => x.title.replace(/^درگاه:/, ''));
 }
 
-/** Cheap, read-only pre-screen before the revert guard ever runs — see module header. */
+/**
+ * Cheap, read-only pre-screen before the revert guard ever runs — see module header.
+ *
+ * `prop=categories` rides along on the request that already fetches the content, so the
+ * third scope filter (`spansTooManyPeers`) costs NO extra API call. Hidden maintenance
+ * categories are excluded: they say nothing about subject scope.
+ */
 async function cheapScreen(
   bot: Bot, title: string, portal: string, aliases: string[], done: DoneRecord,
-): Promise<{ status: string } | { text: string }> {
+): Promise<{ status: string } | { text: string; cats: string[] }> {
   if (done[title]) return { status: done[title] };
 
   const q = await bot.apiGet({
-    action: 'query', titles: title, prop: 'revisions|info',
-    rvprop: 'content', rvslots: 'main',
+    action: 'query', titles: title, prop: 'revisions|info|categories',
+    rvprop: 'content', rvslots: 'main', cllimit: '500', clshow: '!hidden',
   });
   const p = q.query?.pages?.[0];
   if (!p || p.missing) return { status: 'missing' };
@@ -79,7 +88,8 @@ async function cheapScreen(
     return { status: 'dab' };
   }
   if (hasPortal(text, portal, aliases)) return { status: 'already' };
-  return { text };
+  const cats: string[] = (p.categories ?? []).map((c: { title: string }) => c.title);
+  return { text, cats };
 }
 
 async function getTargets(bot: Bot): Promise<string[]> {
@@ -129,6 +139,22 @@ async function getTargets(bot: Bot): Promise<string[]> {
       const screen = await cheapScreen(bot, c.title, portal, aliases, done);
       if ('status' in screen) {
         if (!done[c.title]) { done[c.title] = screen.status; saveDone(portal, done); }
+        screened++;
+        continue;
+      }
+
+      // Third scope filter (portal-scope.ts): the article is in a sane subcategory but
+      // spreads across so many peers on that axis that the portal is incidental to it.
+      // Deliberately NOT persisted to the done-store: unlike missing/redirect/dab this is
+      // a judgement about the article's CURRENT categories, and the store has no expiry —
+      // parking it forever would hide the article if those categories are later corrected.
+      // Re-screening it costs the one request cheapScreen already makes.
+      const span = spansTooManyPeers(screen.cats, c.from, portal);
+      if (span.blocked) {
+        refusals.push({
+          title: c.title, portal,
+          why: `موضوع فرامرزی: «${span.axis}» برای ${span.peers.length} مورد (${span.peers.join('، ')})`,
+        });
         screened++;
         continue;
       }
@@ -215,7 +241,7 @@ export const portalLinksTask: BotTask = {
     for (const [portal, done] of doneStores) saveDone(portal, done);
 
     if (!refusals.length) return;
-    console.log(`\n${refusals.length} مورد رد شد به‌سبب واگردانی پیشین انسانی:`);
+    console.log(`\n${refusals.length} مورد رد شد (واگردانی پیشین انسانی یا موضوع فرامرزی):`);
     for (const r of refusals.slice(0, 50)) console.log(`  [[${r.title}]] (${r.portal}) — ${r.why}`);
     if (dryRun) return;
     // No accumulating report page for this task yet — the per-portal done-store already

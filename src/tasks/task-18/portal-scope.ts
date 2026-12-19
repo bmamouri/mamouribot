@@ -42,9 +42,28 @@
  * «مسیحیت» contain no mention of «تاریخ» at all, so the substring test rejects them with
  * no name list needed. Both filters apply; a subcategory must pass BOTH to be descended
  * into.
+ *
+ * THE THIRD FILTER, ON THE ARTICLE — added ۲۰ دسامبر ۲۰۲۶ after a live false positive
+ * ----------------------------------------------------------------------------------
+ * Filters 1 and 2 both judge the CATEGORY. They are blind to the case where the category
+ * is a fine place to look and the article genuinely belongs to it, but the article's
+ * subject is global and the portal is just one of many places it shows up:
+ * «پشم‌چینی گوسفند» carries «رده:فرهنگ در انگلستان» and «رده:فرهنگ در بریتانیا» (translated
+ * from en's `Category:Culture of England` / `Culture of the United Kingdom`) and got both
+ * portals linked, on an article whose only specific content is Western Australian.
+ *
+ * Note what does NOT fix this: adding «فرهنگ در» to `CONTAINER_EXCLUDE`. Measured on the
+ * live tree, «درگاه:بریتانیا» draws 312 candidates from ~26 subcategories — ارتش (34),
+ * امپراتوری (33), تاریخ (31), فرهنگ در (27), سیاست (22), علم و فناوری (19), … — so a
+ * topic-name patch fixes one article and leaves 285 coming through the same door, while
+ * breaking this file's own rule that the list names KINDS and never topics.
+ *
+ * `spansTooManyPeers()` measures the article instead: how many peers it claims on the axis
+ * that put it in scope. See its own docblock for the measurement.
  */
 import type { Bot } from '../../core.js';
 import excludedPortalsData from './data/excluded-portals.json' with { type: 'json' };
+import countriesData from './data/countries-fa.json' with { type: 'json' };
 
 /** Portal names (without the درگاه: prefix) the operator excluded outright. */
 export const EXCLUDED_PORTAL_NAMES = new Set<string>(excludedPortalsData.names);
@@ -88,6 +107,143 @@ export const isContainerCategory = (catTitle: string): boolean =>
  */
 export const nameMentionsPortal = (catTitle: string, portal: string): boolean =>
   catTitle.includes(portal);
+
+/**
+ * The THIRD, independent filter — on the ARTICLE, not on the category.
+ *
+ * Filters 1 and 2 both ask "is this subcategory a reasonable place to look?". Neither can
+ * see the case where the subcategory is perfectly reasonable AND the article really is in
+ * it, but the article's subject is GLOBAL and the portal is merely one of many places the
+ * subject has a presence. «پشم‌چینی گوسفند» (sheep shearing) sits in «رده:فرهنگ در
+ * انگلستان» and «رده:فرهنگ در بریتانیا» — carried over from en's `Category:Culture of
+ * England` / `Culture of the United Kingdom`, which en applies to any practice with a
+ * tradition there. Both filters pass cleanly: «فرهنگ در …» is not a container KIND, and it
+ * contains the portal's name by construction. The bot linked درگاه:انگلستان and
+ * درگاه:بریتانیا on an article whose only specific content is about Western Australia.
+ *
+ * THE SIGNAL, and why it needs no country list. The article itself declares the problem:
+ * it carries NINE «رده:فرهنگ در ‹country›» categories (استرالیا، اسکاتلند، انگلستان،
+ * آمریکا، ایرلند، بریتانیا، نیوزیلند، ولز، کانادا). Take the provenance subcategory, strip
+ * the portal's own name out of it, and what is left is the AXIS («فرهنگ در»). Count how
+ * many peers along that same axis the article claims. One or two is a genuine local
+ * subject («هری پاتر» → بریتانیا alone; «بانک هالیدی» → ایرلند + بریتانیا; «موسیقی راک» →
+ * آمریکا + بریتانیا). Three or more means the axis is not what the article is ABOUT.
+ *
+ * ONLY ON A LOCATIVE AXIS. The count above is meaningful only where the axis reads
+ * «‹subject› در ‹place›» — see `isLocativeAxis`, which carries the measurement showing
+ * that counting on genitive axes refused «لندن» and «اقتصاد بریتانیا». A genitive axis is
+ * full aboutness and this filter stays out of it.
+ *
+ * MEASURED, not assumed, on «رده:فرهنگ در بریتانیا»'s 28 articles: exactly two cross the
+ * threshold — «پشم‌چینی گوسفند» (9) and «پرورش گوسفند» (4), both of which the bot had
+ * already mislinked. The remaining 26 (هری پاتر، شرلوک هولمز، مانتی پایتان، میخانه، باجه
+ * تلفن قرمز، …) are at 1–2 and stay candidates. That is the whole point: this buys
+ * precision almost for free in recall.
+ *
+ * DEPTH 0 IS NEVER TOUCHED. A direct member of «رده:‹portal›» has no axis to measure (the
+ * stem comes out empty) and is in scope by fa's own naming convention — the one source of
+ * curation this task trusts absolutely. Only depth-1 provenance is screened here.
+ */
+export const PEER_AXIS_LIMIT = Number(process.env.PEER_AXIS_LIMIT ?? 3);
+
+const stripCat = (s: string) => s.replace(/^رده:/, '').replace(/[\u200c_]+/g, ' ').trim();
+
+/**
+ * Is this axis LOCATIVE — "‹subject› در ‹place›", i.e. the subject merely OCCURS there?
+ *
+ * This is the discriminator, and Persian grammar supplies it for free. «فرهنگ در بریتانیا»
+ * ("culture IN Britain") is locative: it says the subject has a presence there, which is
+ * exactly the weak claim that must not earn a portal link. «تاریخ بریتانیا» ("history OF
+ * Britain"), «اقتصاد بریتانیا», «شهرهای انگلستان», «کتابخانه‌های بریتانیا» are genitive:
+ * they say the subject IS Britain's, which is full aboutness.
+ *
+ * MEASURED — this restriction is the whole difference between a usable filter and a
+ * useless one. The first version of this filter counted peers on EVERY axis and refused
+ * 13/165 انگلستان and 30/312 بریتانیا candidates, including «لندن», «کتابخانه بریتانیا»,
+ * «اقتصاد بریتانیا», «کمپانی هند شرقی بریتانیا» and «بیانیه بالفور» — all maximally
+ * British subjects. Every one of those false positives was on a GENITIVE axis, and both
+ * true positives were on «فرهنگ در». A genitive axis gets no opinion from this filter.
+ */
+export const isLocativeAxis = (axis: string): boolean => /(^|\s)در$/.test(axis.trim());
+
+/**
+ * The axis a depth-1 provenance category sits on: its own title with the portal's name
+ * removed. «رده:فرهنگ در بریتانیا» + «بریتانیا» → «فرهنگ در». Empty for depth 0
+ * («رده:بریتانیا» → «»), which is the signal to skip this filter entirely.
+ */
+export function axisOf(fromCat: string, portal: string): string {
+  const norm = stripCat(fromCat);
+  const p = portal.replace(/[\u200c_]+/g, ' ').trim();
+  if (!norm.includes(p)) return '';
+  return norm.replace(p, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Country-level place names, so a peer count counts RIVAL COUNTRIES and nothing else.
+ *
+ * Vendored from Wikidata (`P31` = sovereign state / country of the UK / constituent
+ * country, fa labels) rather than computed live: the rotation re-derives everything else
+ * every run, but this list changes a few times a decade and a SPARQL call in the candidate
+ * path would be a new failure mode for no benefit. Refresh with
+ * `tools/refresh-countries.mts`.
+ *
+ * WHY A LIST IS NEEDED AT ALL, when the rest of this file avoids them on principle. The
+ * `CONTAINER_EXCLUDE` list is a list of KINDS and stays short because kinds are few. This
+ * one is a closed, externally-maintained set of ~208 proper nouns — it needs no judgement
+ * to extend and cannot drift into topic-tuning, which is the thing the header forbids.
+ *
+ * The live audit is what proved it necessary. With plain string tails, the filter refused
+ * «باشگاه فوتبال بهمن کرج» on «ورزش در ×4: کرج، ایران، تهران، استان البرز» and
+ * «دانشنامهٔ تبرستان و مازندران» on «فرهنگ در ×7» of Iranian PROVINCES. Those tails are all
+ * INSIDE Iran — they reinforce درگاه:ایران, they do not rival it. Containment-merging the
+ * tails does not catch that: «کرج» is not a substring of «ایران».
+ */
+export const COUNTRY_NAMES = new Set<string>(
+  countriesData.names.map(n => n.replace(/[\u200c_]+/g, ' ').trim()),
+);
+
+/**
+ * How many distinct RIVAL COUNTRIES the article claims along `axis`.
+ *
+ * A tail counts only if it names a country (`COUNTRY_NAMES`). Everything else — a province
+ * («استان کردستان»), a city («کرج»), a region («خاورمیانه», «اروپا»), a historical polity
+ * («امپراتوری عثمانی»), a descriptive bucket («کتابخانه‌های ملی») — is dropped, because a
+ * subject spread across several provinces OF the portal's own country is the portal's
+ * subject, not a global one.
+ *
+ * Tails are still containment-merged first, so a portal's own sub-bucket does not double
+ * count: «فرهنگ در انگلستان» + «فرهنگ در انگلستان بر پایه مکان» → one peer.
+ */
+export function peersOnAxis(articleCats: string[], axis: string): string[] {
+  if (!axis) return [];
+  const tails: string[] = [];
+  for (const c of articleCats) {
+    const norm = stripCat(c);
+    if (!norm.startsWith(axis)) continue;
+    const tail = norm.slice(axis.length).trim();
+    if (tail) tails.push(tail);
+  }
+  const kept: string[] = [];
+  for (const t of tails.sort((a, b) => a.length - b.length)) {
+    if (!kept.some(k => t.includes(k))) kept.push(t);
+  }
+  return kept.filter(t => COUNTRY_NAMES.has(t));
+}
+
+/**
+ * True when the article spreads across `PEER_AXIS_LIMIT` or more peers on the axis that
+ * put it in scope — i.e. the portal is incidental to a globally-scoped subject.
+ * Returns the peers too, so a refusal can say WHY in the log and the report.
+ */
+export function spansTooManyPeers(
+  articleCats: string[], fromCat: string, portal: string,
+): { blocked: boolean; axis: string; peers: string[] } {
+  const axis = axisOf(fromCat, portal);
+  // Only a locative axis can express "merely has a presence here" — see isLocativeAxis.
+  if (!isLocativeAxis(axis)) return { blocked: false, axis, peers: [] };
+  const peers = peersOnAxis(articleCats, axis);
+  return { blocked: peers.length >= PEER_AXIS_LIMIT, axis, peers };
+}
 
 async function listCategoryMembers(bot: Bot, cat: string): Promise<{ ns: number; title: string }[]> {
   const out: { ns: number; title: string }[] = [];
