@@ -131,14 +131,46 @@ A filter-3 refusal is deliberately **not** written to the done-store. Unlike
 the store never expires — parking it forever would hide the article if those categories are
 later fixed. Re-screening costs nothing beyond the one request `cheapScreen()` already makes.
 
+**Filter 4 — region portals (۲۰ دسامبر ۲۰۲۶).** A portal whose own category lists
+`REGION_ADMIN_UNITS` (3) or more administrative units is a **cross-border geographic
+region**, not a subject: `رده:کردستان` lists provinces from Turkey, Iraq, Syria and Iran,
+because Kurdistan spans all four. Membership there is a fact about *borders*. For such a
+portal, an article that is **itself an administrative unit** (`استان …`, `شهرستان …`) needs a
+second, subject-level category before the portal may be linked.
+
+Narrow on purpose, and the narrowing was measured. The first version asked every candidate
+for a second signal and refused **103 of 280**, including `سلیمانیه`, `اربیل`, `کوبانی`,
+`عفرین` and `دیاربکر` — cities lying wholly inside Kurdistan, which are Kurdistan topics.
+Restricting it to administrative units refuses **29 of 280**, all of the shape
+`استان دیاربکر` / `استان کرمانشاه` / `شهرستان عقره`: units of a country whose territory
+merely reaches into the region. Threshold 3 rather than 2 because a portal that lists one
+admin unit is usually listing *itself* (`نیشابور` → `شهرستان نیشابور`).
+
 ## The revert guard
 
 Before a candidate is added to the worklist, `revert-guard.ts::portalWasRevertedHere()`
-checks the article's recent revision history (default window: 100 revisions) for a
-revision that is **itself a revert action** — MediaWiki's `mw-manual-revert` / `mw-undo`
-/ `mw-rollback` tags, or an untagged edit whose summary is shaped like one (واگردانی،
-برگردان، rv, …) — and confirms, by actually diffing that revision's content against its
-parent, that the portal link (under its canonical name or a redirect) was lost there.
+reads the article's recent revision history (default window: 100 revisions) and looks for
+**three** shapes, confirming each against the actual content diff:
+
+- **A — somebody removed the portal.** A revert action (`mw-manual-revert` / `mw-undo` /
+  `mw-rollback`, or an untagged summary shaped like one: واگردانی، برگردان، rv, …) **or a
+  plain-language removal** (`حذف درگاه بی ارتباط`, `درگاه نامرتبط حذف شد`, …), whose own diff
+  lost the portal link.
+- **B — somebody added it and was reverted for it.** A revision whose diff *added* this
+  portal and which now carries `mw-reverted`.
+- **C — we added it and it is gone.** A revision by `MamouriBot` or `Mamouri` that added
+  this portal, where the portal is absent from the article today. Scoped to our own
+  additions on purpose: "present once, absent now" has innocent causes in general, but "we
+  put it there and it did not survive" has no innocent reading that justifies re-adding it
+  automatically.
+
+**Shape A's plain-language half is what the ۱۹ دسامبر ۲۰۲۶ complaint was about.** On
+`مور (موسیقی)` the editor removed `{{درگاه|موسیقی کردی}}` by hand with the summary
+«حذف درگاه بی ارتباط» and explained the reasoning. That is not a revert in MediaWiki's sense
+— no tag, and no word matching the revert-summary regex — so the guard saw nothing and the
+bot put the link back. A deliberate removal is a *stronger* signal than a revert, not a
+weaker one: the editor did not undo a mistake, they judged the link wrong. Shapes B and C
+close the complementary gaps where the removal is recorded on the *added* revision instead.
 
 This is **not** "the portal was present once and is gone now" — that test has too many
 innocent causes (an unrelated rewrite, a page blank-and-recreate). It is narrower: a

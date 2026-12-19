@@ -318,6 +318,100 @@ export interface PortalCandidate {
   title: string;
   /** which category produced it, for the report and for debugging a bad inclusion. */
   from: string;
+  /** the portal's own category is a cross-border region — see `isRegionPortal`. */
+  region?: boolean;
+}
+
+/**
+ * Administrative-unit article titles and categories — «استان …», «شهرستان …», «بخش …».
+ * Used only by `isRegionPortal`/`needsSecondSignal` below.
+ */
+const ADMIN_UNIT_RE = /^(استان|شهرستان|بخش|ناحیه|منطقه)\s/;
+const ADMIN_UNIT_CAT_RE = /^رده:(استان‌ها|شهرستان‌ها|بخش‌ها)ی\s*(.*)$/;
+
+/**
+ * How many administrative units «رده:‹portal›» must list directly before it is treated as a
+ * cross-border GEOGRAPHIC REGION rather than a subject.
+ *
+ * MEASURED on the live tree, which is what sets it at 3 and not 2:
+ *
+ *   کردستان  21   ← the complaint case: Turkish, Iraqi, Syrian and Iranian provinces
+ *   آذربایجان  4   ← likewise a cross-border region
+ *   بلوچستان   2
+ *   سیستان     1   ← «استان سیستان و بلوچستان», the province it IS
+ *   نیشابور    1   ← «شهرستان نیشابور», the شهرستان it IS
+ *   ایران / فرانسه / انگلستان / بریتانیا / ارمنستان / فلسطین / اسلام / فوتبال … 0
+ *
+ * A portal that lists ONE admin unit is almost always listing itself (the city and its
+ * شهرستان, the region and its استان); that must not make it a region portal. Three or more
+ * cannot be self-reference.
+ */
+export const REGION_ADMIN_UNITS = Number(process.env.REGION_ADMIN_UNITS ?? 3);
+
+/**
+ * Is «رده:‹portal›» a GEOGRAPHIC REGION spanning several countries, rather than a subject?
+ *
+ * Decided from the category's own direct members: if it lists `REGION_ADMIN_UNITS` or more
+ * administrative units («استان ‹x›», «شهرستان ‹x›»), then membership in it means "lies
+ * inside this region", not "is about this region's subject".
+ *
+ * «رده:کردستان» is the case that forced this. Its direct article members include Turkish
+ * provinces (دیاربکر، وان، ماردین، …), Iraqi ones (نینوا), Syrian (حسکه) and Iranian
+ * (کرمانشاه) — because Kurdistan is a cross-border cultural region, so fa files every
+ * province overlapping it there. درگاه:کردستان then landed on «استان کرمانشاه», whose own
+ * article is about an Iranian province, and the editor asked — reasonably — what the
+ * autonomous Kurdistan Region of Iraq has to do with it.
+ *
+ * Depth 0 is otherwise trusted absolutely (fa's naming convention did the curation), so
+ * this is the one narrow exception, and it is measured from the live tree, not declared.
+ */
+export function isRegionPortal(directMembers: { ns: number; title: string }[]): boolean {
+  const units = directMembers.filter(m => m.ns === 0 && ADMIN_UNIT_RE.test(m.title));
+  return units.length >= REGION_ADMIN_UNITS;
+}
+
+/**
+ * For a region portal, does this article need a second, subject-level signal before the
+ * portal may be linked — and does it have one?
+ *
+ * WHO THIS APPLIES TO, and why it is narrow. Only an article that is ITSELF an
+ * administrative unit of some country («استان کرمانشاه», «استان دیاربکر», «شهرستان عقره»).
+ * A province exists as a unit of Iran or Turkey; its presence in «رده:کردستان» records that
+ * its territory OVERLAPS the region, which is a fact about borders, not about the subject
+ * the portal serves. That is precisely what the editor objected to.
+ *
+ * WHO IT DOES NOT APPLY TO, measured on the live tree before settling on this rule:
+ * «سلیمانیه», «اربیل», «کوبانی», «عفرین», «دیاربکر» are CITIES lying wholly inside Kurdistan
+ * and filed under «رده:کردستان عراق/سوریه/ترکیه». An earlier, broader version of this check
+ * refused all of them — 103 of 280 candidates — which would have been a far worse outcome
+ * than the defect it fixed. A city in Kurdistan is a Kurdistan topic; a province that
+ * merely reaches into it is not.
+ *
+ * The second signal, for the admin units that do need one: any category mentioning the
+ * portal's stem that is not itself purely locational. «استان کرمانشاه» carries only
+ * «رده:کردستان», «رده:کردستان ایران» and «رده:مناطق مسکونی کردنشین» — all locational — so it
+ * keeps its own province portals instead.
+ */
+export function hasSecondSubjectSignal(
+  articleCats: string[], portal: string, title = '',
+): { ok: boolean; via?: string } {
+  // Cities, rivers, people, events — anything that is not an administrative unit — are in
+  // scope on the region's own say-so and need nothing further.
+  if (title && !ADMIN_UNIT_RE.test(title)) return { ok: true, via: 'not an administrative unit' };
+
+  const stem = portal.replace(/[\u200c_]+/g, ' ').trim().replace(/ستان$/, '');
+  for (const c of articleCats) {
+    const norm = stripCat(c);
+    if (!norm.includes(stem)) continue;
+    // Purely locational containers are the claim we are trying to go beyond.
+    if (ADMIN_UNIT_CAT_RE.test(c)) continue;
+    if (/^(مناطق مسکونی|جغرافیای|شهرهای|روستاهای|دهستان‌های|مکان‌های)/.test(norm)) continue;
+    // «کردستان ایران» / «کردستان عراق» — the region subdivided by country, still locational.
+    if (new RegExp(`^${stem}(ستان)?\\s`).test(norm)) continue;
+    if (norm === portal) continue;
+    return { ok: true, via: c };
+  }
+  return { ok: false };
 }
 
 /**
@@ -345,5 +439,6 @@ export async function portalCandidates(bot: Bot, portal: string): Promise<Portal
     }
   }
 
-  return [...out].map(([title, from]) => ({ title, from }));
+  const region = isRegionPortal(top);
+  return [...out].map(([title, from]) => ({ title, from, region }));
 }

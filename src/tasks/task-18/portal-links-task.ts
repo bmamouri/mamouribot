@@ -31,7 +31,7 @@
 import type { Bot, BotTask } from '../../core.js';
 import {
   discoverPortals, portalCandidates, isExcludedPortal, spansTooManyPeers,
-  type PortalCandidate,
+  hasSecondSubjectSignal, type PortalCandidate,
 } from './portal-scope.js';
 import { portalWasRevertedHere } from './revert-guard.js';
 import { loadRotation, saveRotation, rotationOrder, sliceFromCursor } from './rotation-state.js';
@@ -157,6 +157,22 @@ async function getTargets(bot: Bot): Promise<string[]> {
         });
         screened++;
         continue;
+      }
+
+      // Fourth filter: for a cross-border REGION portal (portal-scope.ts::isRegionPortal),
+      // being filed under the region only says the article lies inside it. Require a second,
+      // subject-level tie before linking the portal — «استان کرمانشاه» is in «رده:کردستان»
+      // because the province overlaps Kurdistan, which is not what درگاه:کردستان is for.
+      if (c.region) {
+        const sig = hasSecondSubjectSignal(screen.cats, portal, c.title);
+        if (!sig.ok) {
+          refusals.push({
+            title: c.title, portal,
+            why: `درگاه منطقه‌ای: تنها نشانهٔ پیوند، قرارگرفتن در محدودهٔ «${portal}» است و رده‌ای موضوعی ندارد`,
+          });
+          screened++;
+          continue;
+        }
       }
 
       // The expensive check LAST, and only for a candidate that survived everything free.

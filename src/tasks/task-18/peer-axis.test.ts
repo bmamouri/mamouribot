@@ -8,7 +8,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { axisOf, peersOnAxis, spansTooManyPeers, isLocativeAxis } from './portal-scope.js';
+import {
+  axisOf, peersOnAxis, spansTooManyPeers, isLocativeAxis, isRegionPortal, hasSecondSubjectSignal,
+} from './portal-scope.js';
 
 test('isLocativeAxis separates «در ‹place›» from the genitive', () => {
   assert.equal(isLocativeAxis('فرهنگ در'), true);
@@ -198,4 +200,62 @@ test('the four UK constituent countries are all country-level names', () => {
     ['رده:فرهنگ در انگلستان', 'رده:فرهنگ در اسکاتلند', 'رده:فرهنگ در ولز',
      'رده:فرهنگ در ایرلند شمالی'], 'فرهنگ در');
   assert.equal(peers.length, 4);
+});
+
+/**
+ * COMPLAINT (بحث کاربر:MamouriBot, ۱۹ دسامبر ۲۰۲۶) — درگاه:کردستان on «استان کرمانشاه».
+ * «رده:کردستان» lists provinces from Turkey, Iraq, Syria and Iran, so membership there is
+ * a locational fact about a cross-border region, not a subject tie.
+ */
+test('isRegionPortal: کردستان yes, country and city portals no', () => {
+  const kurdistan = [
+    'استان دیاربکر', 'استان وان', 'استان ماردین', 'استان نینوا', 'استان حسکه',
+    'استان کرمانشاه',
+  ].map(title => ({ ns: 0, title }));
+  assert.equal(isRegionPortal(kurdistan), true);
+
+  // A portal that merely lists ITSELF as an admin unit is not a region portal.
+  assert.equal(isRegionPortal([{ ns: 0, title: 'شهرستان نیشابور' }]), false);
+  assert.equal(isRegionPortal([{ ns: 0, title: 'استان سیستان و بلوچستان' }]), false);
+  // Country and subject portals list no admin units at all.
+  assert.equal(isRegionPortal([{ ns: 0, title: 'تاریخ ایران' }, { ns: 0, title: 'فرهنگ ایران' }]), false);
+});
+
+test('COMPLAINT: استان کرمانشاه has no second Kurdish subject signal', () => {
+  const cats = ['رده:مناطق مسکونی کردنشین', 'رده:کردستان', 'رده:کردستان ایران',
+                'رده:استان‌های ایران'];
+  assert.equal(hasSecondSubjectSignal(cats, "کردستان", "استان کرمانشاه").ok, false);
+});
+
+test('RECALL: genuinely Kurdish subjects keep the portal', () => {
+  for (const [title, cats] of [
+    ['زبان‌های کردی', ['رده:کردستان', 'رده:زبان‌های کردی']],
+    ['پوشاک کردی', ['رده:کردستان', 'رده:پوشاک کردی']],
+    ['موسیقی کردی', ['رده:کردستان', 'رده:موسیقی کردی']],
+    ['تاریخ کردستان', ['رده:کردستان', 'رده:تاریخ کردستان']],
+  ] as Array<[string, string[]]>) {
+    assert.equal(hasSecondSubjectSignal(cats, 'کردستان', title).ok, true, title);
+  }
+});
+
+test('RECALL: a CITY inside the region needs no second signal', () => {
+  // Measured: an earlier version refused 103/280 کردستان candidates, including these.
+  // A city lying wholly inside Kurdistan is a Kurdistan topic; a province that merely
+  // reaches into it is not.
+  for (const [title, cats] of [
+    ['سلیمانیه', ['رده:شهرهای کردستان عراق', 'رده:کردستان عراق']],
+    ['اربیل', ['رده:شهرهای کردستان عراق', 'رده:کردستان عراق']],
+    ['کوبانی', ['رده:جغرافیای کردستان سوریه', 'رده:کردستان سوریه']],
+    ['عفرین', ['رده:شهرهای کردستان سوریه', 'رده:کردستان سوریه']],
+    ['دیاربکر', ['رده:مناطق مسکونی کردنشین در ترکیه', 'رده:کردستان', 'رده:کردستان ترکیه']],
+  ] as Array<[string, string[]]>) {
+    assert.equal(hasSecondSubjectSignal(cats, 'کردستان', title).ok, true, title);
+  }
+});
+
+test('an administrative unit that IS a Kurdistan subject still passes', () => {
+  // «استان کردستان» (the Iranian province named after it) carries تاریخ/فرهنگ categories.
+  assert.equal(hasSecondSubjectSignal(
+    ['رده:کردستان ایران', 'رده:استان‌های ایران', 'رده:تاریخ کردستان'],
+    'کردستان', 'استان کردستان').ok, true);
 });

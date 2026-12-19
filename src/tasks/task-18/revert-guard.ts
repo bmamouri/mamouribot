@@ -23,11 +23,11 @@
  * untouched, must not block us — `confirmed` below checks exactly that with the real
  * content, not just the tag.
  *
- * `mw-reverted` (the tag MediaWiki retroactively applies to the revision that GOT
- * reverted) is deliberately not used as a trigger: the revision carrying it is the
- * ADDITION, not the removal, and the removing edit should carry one of the three action
- * tags itself. Relying on `mw-reverted` alone would also fire on reverts of edits that
- * never touched the portal at all.
+ * `mw-reverted` is not a trigger for the DIFF test below, because the revision carrying it
+ * is the addition, not the removal. It IS used, separately and exactly, for one case:
+ * a revision whose own diff ADDED this portal and which now carries `mw-reverted` was
+ * undone by somebody — see `addedThenReverted()`. That is the «اهل حق» case, where the
+ * reverting editor used Twinkle and the bot's own edit is the one tagged.
  *
  * COST
  * ----
@@ -39,11 +39,30 @@
 import type { Bot } from '../../core.js';
 import { hasPortal } from '../../lib/portal-bar.js';
 
+/** Accounts this operator edits as — an addition by either one is "ours" for check C. */
+const OUR_ACCOUNTS = new Set(['MamouriBot', 'Mamouri']);
+
 /** Tags MediaWiki (or Twinkle/Huggle, which fa editors use) applies to a REVERTING edit. */
 const REVERT_ACTION_TAGS = new Set(['mw-manual-revert', 'mw-undo', 'mw-rollback']);
 
 /** Summaries shaped like a revert, for editors whose revert tool does not tag the edit. */
 const REVERT_SUMMARY_RE = /واگردان|برگردان(?:ده|انده|ید)?|\bundo:|\brv\b|\brvv\b|خنثی‌سازی/i;
+
+/**
+ * Summaries shaped like a DELIBERATE REMOVAL of a portal link, which is not a "revert" in
+ * MediaWiki's sense at all and carries none of its tags.
+ *
+ * THIS IS THE HOLE THAT LOST THE COMPLAINT. On «مور (موسیقی)» the editor کوروش سوم removed
+ * `{{درگاه|موسیقی کردی}}` with the summary «حذف درگاه بی ارتباط» ("removing unrelated
+ * portal") — a hand edit through the normal editor, so: no `mw-undo`, no `mw-manual-revert`,
+ * no `mw-rollback`, and no word matching REVERT_SUMMARY_RE. The guard saw nothing, and the
+ * bot re-added the very link the editor had just explained was wrong. The editor then had
+ * to come to the bot's talk page about it.
+ *
+ * A removal is a stronger signal than a revert, not a weaker one: the editor did not undo
+ * a mistake, they looked at the link and judged it unrelated. Both shapes must block.
+ */
+const PORTAL_REMOVAL_SUMMARY_RE = /(حذف|برداشتن|پاک\s*کردن|زدودن).{0,30}درگاه|درگاه.{0,30}(حذف|برداشته|پاک|زدوده|بی\s*ارتباط|نامرتبط|بی‌ربط)/i;
 
 /** How far back to look. Older history is not re-examined; see the module header. */
 export const HISTORY_WINDOW = 100;
@@ -57,8 +76,15 @@ interface RevisionMeta {
   tags?: string[];
 }
 
+/**
+ * Is this revision worth content-diffing — either a revert action, or a hand removal of a
+ * portal link? Both block; see PORTAL_REMOVAL_SUMMARY_RE for why the second shape matters
+ * at least as much as the first.
+ */
 export const looksLikeRevertAction = (rev: RevisionMeta): boolean =>
-  (rev.tags ?? []).some(t => REVERT_ACTION_TAGS.has(t)) || REVERT_SUMMARY_RE.test(rev.comment ?? '');
+  (rev.tags ?? []).some(t => REVERT_ACTION_TAGS.has(t))
+  || REVERT_SUMMARY_RE.test(rev.comment ?? '')
+  || PORTAL_REMOVAL_SUMMARY_RE.test(rev.comment ?? '');
 
 export interface RevertFinding {
   blocked: boolean;
@@ -115,14 +141,30 @@ export async function portalWasRevertedHere(
   if (!pg || pg.missing) return { blocked: false };
   const revs: RevisionMeta[] = pg.revisions ?? [];
 
-  const candidates = revs.filter(looksLikeRevertAction).filter(rev => rev.parentid);
+  // Three shapes, all needing the same content diffs, so they share one fetch:
+  //   A. a revision that REMOVED the portal (revert action, or a hand «حذف درگاه …»)
+  //   B. a revision that ADDED the portal and is now tagged mw-reverted — somebody undid it
+  //   C. a revision by us that added the portal, where the portal is absent today — i.e. it
+  //      was taken out afterwards by SOME means this function did not have to recognise.
+  const removals = revs.filter(looksLikeRevertAction).filter(rev => rev.parentid);
+  const revertedAdds = revs.filter(rev => (rev.tags ?? []).includes('mw-reverted')).filter(rev => rev.parentid);
+  const ourAdds = revs.filter(rev => OUR_ACCOUNTS.has(rev.user ?? '')).filter(rev => rev.parentid);
+  const candidates = [...new Map(
+    [...removals, ...revertedAdds, ...ourAdds].map(r => [r.revid, r]),
+  ).values()];
   if (!candidates.length) return { blocked: false };
 
   const contents = await revisionContents(bot, candidates.flatMap(rev => [rev.revid, rev.parentid!]));
-  for (const rev of candidates) {
+  const sawPortal = (rev: RevisionMeta) => {
     const after = contents.get(rev.revid), before = contents.get(rev.parentid!);
-    if (before === undefined || after === undefined) continue;
-    if (hasPortal(before, portal, aliases) && !hasPortal(after, portal, aliases)) {
+    if (before === undefined || after === undefined) return null;
+    return { before: hasPortal(before, portal, aliases), after: hasPortal(after, portal, aliases) };
+  };
+
+  // A. somebody took the portal OUT.
+  for (const rev of removals) {
+    const d = sawPortal(rev);
+    if (d && d.before && !d.after) {
       return {
         blocked: true, revid: rev.revid, timestamp: rev.timestamp, user: rev.user,
         detail: `ویرایش ${rev.revid}${rev.user ? ` به‌دست ${rev.user}` : ''} ` +
@@ -130,5 +172,42 @@ export async function portalWasRevertedHere(
       };
     }
   }
+
+  // B. somebody PUT the portal in and was reverted for it — including the bot itself.
+  for (const rev of revertedAdds) {
+    const d = sawPortal(rev);
+    if (d && !d.before && d.after) {
+      return {
+        blocked: true, revid: rev.revid, timestamp: rev.timestamp, user: rev.user,
+        detail: `افزودن پیوند درگاه «${portal}» در ویرایش ${rev.revid}` +
+          `${rev.user ? ` به‌دست ${rev.user}` : ''} واگردانده شده — دیگر پیشنهاد نمی‌شود`,
+      };
+    }
+  }
+
+  // C. WE added this portal before and it is not in the article now. Whatever took it out —
+  // a tool this function does not recognise, a summary in wording nobody anticipated, a
+  // rewrite that dropped it — the outcome is the same: a human saw our link and it did not
+  // survive. Re-adding it is exactly the loop that produced the talk-page complaint, so the
+  // absence itself is the signal and no classification of the removing edit is needed.
+  //
+  // Safe because it is scoped to OUR OWN additions: the broad version of this test
+  // («present once, absent now») has innocent causes, but "we put it there and it is gone"
+  // has no innocent reading that justifies putting it back automatically.
+  const current = contents.get(revs[0]?.revid ?? -1)
+    ?? (await revisionContents(bot, [revs[0]!.revid])).get(revs[0]!.revid);
+  if (current !== undefined && !hasPortal(current, portal, aliases)) {
+    for (const rev of ourAdds) {
+      const d = sawPortal(rev);
+      if (d && !d.before && d.after) {
+        return {
+          blocked: true, revid: rev.revid, timestamp: rev.timestamp, user: rev.user,
+          detail: `پیوند درگاه «${portal}» پیش‌تر در ویرایش ${rev.revid} افزوده شده بود و ` +
+            `اکنون در مقاله نیست — دیگر پیشنهاد نمی‌شود`,
+        };
+      }
+    }
+  }
+
   return { blocked: false };
 }
